@@ -1,3 +1,6 @@
+import { domainTests } from "./domain-tests.mjs";
+import { readFileSync } from "node:fs";
+import { queueTests } from "./queue-tests.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -47,13 +50,14 @@ test("phase01 PostgreSQL", async (t) => {
       fetch: async (url, params) => {
         assert.equal(JSON.parse(params.body).text.format.strict, true);
         return Response.json({
+          status: "completed",
           output: [
             {
               type: "message",
               content: [
                 {
                   type: "output_text",
-                  text: '{"action":"weight","ambiguous":false}',
+                  text: '{"action":"weight","ambiguous":false,"value":"116,3","unit":null,"date":"сегодня"}',
                 },
               ],
             },
@@ -69,10 +73,31 @@ test("phase01 PostgreSQL", async (t) => {
     await connect(db, 1);
     poll = worker(db, 1, 7, tg, ai);
   }
-  await restart();
+  await t.test("upgrade 001 with existing data", async () => {
+    db = server.getPgClient();
+    await db.connect();
+    await db.query(readFileSync("001.sql", "utf8"));
+    await db.query(
+      "INSERT INTO fit3.inbox VALUES (8,1,7,1,now(),'test','ok',true); INSERT INTO fit3.measurements VALUES(8,7,1,now(),80000)",
+    );
+    await db.end();
+    db = null;
+    await restart();
+    assert.equal(
+      (await db.query("SELECT grams FROM fit3.versions WHERE bot=8")).rows[0]
+        .grams,
+      80000,
+    );
+    assert.equal(
+      (await db.query("SELECT count(*)::int AS n FROM fit3.migrations")).rows[0]
+        .n,
+      3,
+    );
+  });
   const count = async () =>
     Number(
-      (await db.query("SELECT count(*) FROM fit3.measurements")).rows[0].count,
+      (await db.query("SELECT count(*) FROM fit3.measurements WHERE bot=1"))
+        .rows[0].count,
     );
   async function send(id, text, mid = id, user = 7) {
     updates.push({
@@ -140,6 +165,8 @@ test("phase01 PostgreSQL", async (t) => {
     assert.match(await send(19, "/weight"), /95 кг/);
   });
 
+  await queueTests(t, db);
+  await domainTests(t, db);
   await t.test("fresh Node processes and disk restart", async () => {
     await db.end();
     db = null;

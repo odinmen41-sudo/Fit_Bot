@@ -9,6 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     defaults:
       run:
         working-directory: phase01
@@ -19,4 +20,26 @@ jobs:
           node-version: '26.7.0'
       - run: npm ci
       - run: npm test
-      - run: docker build .
+      - name: Compose smoke with isolated PostgreSQL and simulated APIs
+        env:
+          STAGING_BOT_ID: '2'
+          STAGING_BOT_TOKEN: fake
+          OWNER_ID: '7'
+          OPENAI_API_KEY: fake
+          OPENAI_MODEL: fake
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          export DB_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          docker compose config --quiet
+          docker compose build bot
+          docker compose up --wait db
+          smoke() {
+            docker compose run --rm -T --no-deps -e SMOKE_ID="$1" -v "$PWD/smoke-fixture.mjs:/app/smoke-fixture.mjs:ro" bot node --import ./smoke-fixture.mjs main.mjs
+          }
+          smoke 1
+          docker compose stop db
+          docker compose up --wait db
+          smoke 2
+          dump="$(./ops/docker-db backup)"
+          ./ops/docker-db restore "$dump"
+          docker compose down

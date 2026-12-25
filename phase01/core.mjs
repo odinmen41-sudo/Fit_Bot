@@ -1,149 +1,103 @@
-import { readFileSync } from "node:fs";
-import { understand } from "./intent.mjs";
+import { migrate } from "./migrations.mjs";
+import { answer } from "./domain.mjs";
+import { graph } from "./chart.mjs";
 
-const kg = (g) => String(g / 1000).replace(".", ",") + " кг";
 export async function connect(db, bot) {
   await db.connect();
   const lock = await db.query("SELECT pg_try_advisory_lock($1) ok", [bot]);
   if (!lock.rows[0].ok) throw Error("poller already active");
-  await db.query(readFileSync(new URL("./001.sql", import.meta.url), "utf8"));
+  await migrate(db);
 }
 
-async function answer(db, row, ai, tz) {
-  const { bot, owner, body, mid, at_time } = row;
-  const key = [bot, owner];
-  const date = new Intl.DateTimeFormat("ru-RU", { timeZone: tz });
-  const day = (d) => date.format(d);
-  const previous = (
-    await db.query(
-      "SELECT state FROM fit3.dialog WHERE bot=$1 AND owner=$2",
-      key,
+async function prepare(db, row, ai, tz) {
+  await db.query("BEGIN");
+  try {
+    let payload;
+    if (!row.body)
+      payload = {
+        reply: "Пока я принимаю только текст. Напиши, например, «Вес 82 кг».",
+      };
+    else if (row.body.length > 1000)
+      payload = {
+        reply:
+          "Сообщение слишком длинное. Отправь один короткий запрос про вес.",
+      };
+    else if (
+      /^(?:покажи |построй |пришли )?(?:график|\/chart)/i.test(row.body.trim())
     )
-  ).rows[0]?.state;
-  const age = at_time - previous?.time;
-  const state =
-    age >= 0 && age < 900000 && day(previous.time) === day(at_time)
-      ? previous
-      : {};
-  const intent = await understand(body, state, ai);
-  const measured = new Date(
-    intent.timestamp ?? +at_time - (intent.yesterday ? 86400000 : 0),
-  );
-  let next = { time: +at_time, topic: "weight" };
-  let reply;
-  switch (intent.action) {
-    case "save": {
-      const result = await db.query(
-        `INSERT INTO fit3.measurements VALUES($1,$2,$3,$4,$5)
-        RETURNING grams,measured`,
-        [...key, mid, measured, intent.grams],
-      );
-      const saved = result.rows[0];
-      reply =
-        "Записал вес за " + day(saved.measured) + " — " + kg(saved.grams) + ".";
-      break;
-    }
-    case "ask":
-      next.ask = true;
-      reply = "Сколько килограммов показали весы?";
-      break;
-    case "confirm":
-      next.pending = { grams: intent.grams, timestamp: +measured };
-      reply =
-        "Записать вес тела " +
-        kg(intent.grams) +
-        " за " +
-        day(measured) +
-        "? Да или нет?";
-      break;
-    case "history":
-    case "latest":
-    case "week": {
-      if (previous === state) next = state;
-      const week = intent.action === "week";
-      const records = (
-        await db.query(
-          `SELECT measured,grams FROM fit3.measurements
-        WHERE bot=$1 AND owner=$2 AND measured<=$3
-        AND (NOT $4::boolean OR (measured AT TIME ZONE $5)::date >= ($3::timestamptz AT TIME ZONE $5)::date-6)
-        ORDER BY measured DESC,mid DESC LIMIT $6`,
-          [
-            ...key,
-            at_time,
-            week,
-            tz,
-            intent.action === "latest" ? 1 : week ? null : 20,
-          ],
-        )
-      ).rows;
-      reply =
-        records.map((r) => day(r.measured) + " — " + kg(r.grams)).join("\n") ||
-        "Измерений пока нет.";
-      if (week) {
-        const a = records.at(-1),
-          b = records[0];
-        reply =
-          records.length < 2
-            ? "За 7 дней нужно хотя бы два измерения."
-            : "За 7 дней от первого до последнего замера (" +
-              day(a.measured) +
-              " → " +
-              day(b.measured) +
-              ") изменение " +
-              kg(b.grams - a.grams) +
-              ".";
-      }
-      break;
-    }
-    case "cancel":
-      reply = "Отменил. Новых записей нет.";
-      break;
-    case "offline":
-      reply = "AI недоступен. Попробуйте «Вес 82,5 кг» или «История веса».";
-      break;
-    default:
-      reply =
-        "Для записи напишите «Сегодня 82,5 кг». Для чтения — «Какой мой вес?» или «История веса».";
+      payload = await graph(db, row, tz);
+    else payload = { reply: await answer(db, row, ai, tz) };
+    if (payload.reply.length > 4000)
+      payload.reply = payload.reply.slice(0, 3900) + "\n… Уточни период.";
+    await db.query(
+      "UPDATE fit3.inbox SET reply=$3,photo=$4 WHERE bot=$1 AND uid=$2",
+      [row.bot, row.uid, payload.reply, payload.photo],
+    );
+    await db.query("COMMIT");
+    Object.assign(row, payload);
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
   }
-  await db.query(
-    `INSERT INTO fit3.dialog VALUES($1,$2,$3)
-    ON CONFLICT(bot,owner) DO UPDATE SET state=excluded.state`,
-    [...key, next],
-  );
-  return reply;
 }
 
 export function worker(db, bot, owner, tg, ai, tz = "Europe/Moscow") {
   async function drain() {
+    let error;
     const queue = await db.query(
-      "SELECT * FROM fit3.inbox WHERE bot=$1 AND owner=$2 AND NOT sent ORDER BY at_time,uid",
+      `SELECT * FROM fit3.inbox WHERE bot=$1 AND owner=$2
+      AND NOT sent AND NOT failed AND retry_at<=now() ORDER BY at_time,uid LIMIT 100`,
       [bot, owner],
     );
     for (const row of queue.rows) {
-      let reply = row.reply;
-      if (!reply) {
-        await db.query("BEGIN");
-        try {
-          reply = await answer(db, row, ai, tz);
-          await db.query(
-            "UPDATE fit3.inbox SET reply=$3 WHERE bot=$1 AND uid=$2",
-            [bot, row.uid, reply],
+      try {
+        if (!row.reply) await prepare(db, row, ai, tz);
+        else if (row.reply.endsWith("Да или нет?")) {
+          const active = await db.query(
+            "SELECT 1 FROM fit3.dialog WHERE bot=$1 AND owner=$2 AND state->>'promptMid'=$3",
+            [bot, owner, String(row.mid)],
           );
-          await db.query("COMMIT");
-        } catch (e) {
-          await db.query("ROLLBACK");
-          throw e;
+          if (!active.rowCount) {
+            await db.query(
+              "UPDATE fit3.inbox SET failed=true WHERE bot=$1 AND uid=$2",
+              [bot, row.uid],
+            );
+            continue;
+          }
         }
+        if (row.photo)
+          await tg("sendPhoto", {
+            chat_id: owner,
+            photo: row.photo,
+            caption: row.reply,
+          });
+        else await tg("sendMessage", { chat_id: owner, text: row.reply });
+      } catch (e) {
+        if (e.code && !e.telegram && !/^(22|23)\w{3}$/.test(e.code)) throw e;
+        const delay = Math.max(
+          e.retryAfter || 0,
+          [0, 5, 30, 120, 600][row.attempts] ?? 600,
+        );
+        await db.query(
+          `UPDATE fit3.inbox SET attempts=attempts+1,
+          failed=attempts>=4 OR $3,retry_at=now()+make_interval(secs=>$4)
+          WHERE bot=$1 AND uid=$2`,
+          [bot, row.uid, !!e.permanent, delay],
+        );
+        error = e;
+        if (e.retryAfter) break;
+        continue;
       }
-      await tg("sendMessage", { chat_id: owner, text: reply });
       await db.query(
-        "UPDATE fit3.inbox SET sent=true WHERE bot=$1 AND uid=$2",
+        "UPDATE fit3.inbox SET sent=true,photo=NULL WHERE bot=$1 AND uid=$2",
         [bot, row.uid],
       );
     }
+    return error;
   }
-  return async (offset) => {
-    await drain();
+  async function tick(offset) {
+    const previousError = await drain();
+    if (previousError?.retryAfter) throw previousError;
     const updates = await tg("getUpdates", {
       offset,
       timeout: 25,
@@ -152,20 +106,34 @@ export function worker(db, bot, owner, tg, ai, tz = "Europe/Moscow") {
     for (const u of updates) {
       const m = u.message;
       if (
-        m?.chat.type === "private" &&
+        m?.chat?.type === "private" &&
         m.chat.id === owner &&
         m.from?.id === owner &&
-        m.text
+        !m.from?.is_bot
       ) {
+        const body =
+          typeof m.text === "string"
+            ? m.text.replaceAll("\0", " ").slice(0, 4096)
+            : "";
         await db.query(
           `INSERT INTO fit3.inbox(bot,uid,owner,mid,at_time,body)
           VALUES($1,$2,$3,$4,to_timestamp($5),$6) ON CONFLICT DO NOTHING`,
-          [bot, u.update_id, owner, m.message_id, m.date, m.text],
+          [bot, u.update_id, owner, m.message_id, m.date, body],
         );
       }
       offset = u.update_id + 1;
     }
-    await drain();
+    if (!previousError?.retryAfter) {
+      const failure = await drain();
+      if (failure) throw failure;
+    }
+    if (previousError) throw previousError;
     return offset;
+  }
+  let tail = Promise.resolve();
+  return (offset) => {
+    const current = tail.then(() => tick(offset));
+    tail = current.catch(() => {});
+    return current;
   };
 }

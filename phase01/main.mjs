@@ -2,28 +2,16 @@ import pg from "pg";
 import OpenAI from "openai";
 import { setTimeout as delay } from "node:timers/promises";
 import { connect, worker } from "./core.mjs";
-import { classifier } from "./intent.mjs";
+import { classifier, budget } from "./intent.mjs";
+import { transport } from "./telegram.mjs";
 
 const env = process.env;
-async function telegram(method, params = {}) {
-  const response = await fetch(
-    "https://api.telegram.org/bot" + env.STAGING_BOT_TOKEN + "/" + method,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-      signal: AbortSignal.timeout(35000),
-      redirect: "error",
-    },
-  );
-  const data = await response.json();
-  if (!response.ok || !data.ok) {
-    await delay(1000 * (data.parameters?.retry_after || 1));
-    throw Error("telegram");
-  }
-  return data.result;
+function number(name, defaultValue, min, max) {
+  const n = Number(env[name] ?? defaultValue);
+  if (!Number.isSafeInteger(n) || n < min || n > max)
+    throw Error("Invalid " + name);
+  return n;
 }
-
 async function main() {
   for (const name of [
     "STAGING_BOT_TOKEN",
@@ -35,50 +23,85 @@ async function main() {
   ]) {
     if (!env[name]) throw Error("Missing " + name);
   }
-  const owner = Number(env.OWNER_ID),
-    bot = Number(env.STAGING_BOT_ID);
-  if (![owner, bot].every((n) => Number.isSafeInteger(n) && n > 0))
-    throw Error("Invalid ID");
+  const owner = number("OWNER_ID", 0, 1, Number.MAX_SAFE_INTEGER);
+  const bot = number("STAGING_BOT_ID", 0, 1, Number.MAX_SAFE_INTEGER);
   const tz = env.TZ_NAME || "Europe/Moscow";
   new Intl.DateTimeFormat("ru", { timeZone: tz });
   const client = new OpenAI({
     apiKey: env.OPENAI_API_KEY,
     baseURL: "https://api.openai.com/v1",
-    timeout: Number(env.AI_TIMEOUT_MS || 10000),
+    timeout: number("AI_TIMEOUT_MS", 10000, 500, 60000),
     maxRetries: 0,
   });
-  const me = await telegram("getMe");
-  if (me.id !== bot || (await telegram("getWebhookInfo")).url)
-    throw Error("Wrong bot or active webhook");
-  const db = new pg.Client({ connectionString: env.DATABASE_URL });
-  db.on("error", () => process.exit(1));
-  await connect(db, bot);
-  const poll = worker(
-    db,
-    bot,
-    owner,
-    telegram,
-    classifier(client, env.OPENAI_MODEL, Number(env.AI_OUTPUT_LIMIT || 200)),
-    tz,
+  const tg = transport(env.STAGING_BOT_TOKEN);
+  const config = {
+    connectionString: env.DATABASE_URL,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 20000,
+    keepAlive: true,
+  };
+  const pool = new pg.Pool({ ...config, max: 1 });
+  pool.on("error", () => console.warn("Usage database disconnected"));
+  const ai = classifier(
+    client,
+    env.OPENAI_MODEL,
+    number("AI_OUTPUT_LIMIT", 200, 64, 2000),
+    budget(pool, bot, env.OPENAI_MODEL, number("AI_DAILY_CALLS", 0, 0, 5000)),
   );
-  console.log("Polling @" + me.username);
-  let offset;
+  let offset,
+    wait = 1000;
   while (true) {
+    const db = new pg.Client(config);
+    let disconnected = false;
+    db.on("error", () => {
+      disconnected = true;
+    });
     try {
-      offset = await poll(offset);
+      const me = await tg("getMe");
+      if (me.id !== bot || (await tg("getWebhookInfo")).url)
+        throw Error("Wrong bot or active webhook");
+      await connect(db, bot);
+      const poll = worker(db, bot, owner, tg, ai, tz);
+      console.log("Polling active");
+      while (!disconnected) {
+        try {
+          offset = await poll(offset);
+          wait = 1000;
+        } catch (e) {
+          if (!e.telegram || [401, 409].includes(e.status)) throw e;
+          console.warn("Telegram retry", e.status || 0);
+          await delay(Math.max(wait, 1000 * e.retryAfter || 0));
+          wait = Math.min(30000, wait * 2);
+        }
+      }
     } catch (e) {
-      if (e.code) throw e;
-      console.warn("Polling or delivery failed, retrying");
-      await delay(5000);
+      if (
+        /^(Wrong bot|poller already|Migration mismatch|Newer DB)/.test(
+          e.message,
+        ) ||
+        [401, 409].includes(e.status)
+      )
+        throw e;
+      console.warn(
+        "Connection or processing failed; reconnecting",
+        e.status || 0,
+      );
+      wait = Math.max(wait, 1000 * e.retryAfter || 0);
+    } finally {
+      await db.end().catch(() => {});
     }
+    await delay(wait);
+    wait = Math.min(30000, wait * 2);
   }
 }
 main().catch((e) => {
   console.error(
-    /^(Missing |Invalid ID|Wrong bot)/.test(e.message)
+    /^(Missing |Invalid |Wrong bot|poller already|Migration mismatch|Newer DB)/.test(
+      e.message,
+    )
       ? e.message
-      : "Startup or connection failure",
-    e.code || "",
+      : "Startup failed",
+    e.status || "",
   );
   process.exit(1);
 });

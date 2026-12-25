@@ -1,0 +1,22 @@
+name: Phase 01
+on:
+  push:
+    paths: ['phase01/**', '.github/workflows/phase01.yml']
+  pull_request:
+    paths: ['phase01/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: phase01
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.7.0'
+      - run: npm ci
+      - run: npm test
+      - run: docker build .

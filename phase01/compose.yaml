@@ -1,0 +1,26 @@
+name: fitbot-phase01
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: fit3
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a random hex password}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d fit3"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  bot:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/fit3
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: on-failure:5
+volumes:
+  data:

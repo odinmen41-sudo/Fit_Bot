@@ -1,0 +1,17 @@
+{
+  "name": "fitbot-phase01",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node legacy.mjs && node --test test.mjs"
+  },
+  "dependencies": {
+    "openai": "7.80.0",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.0.0-beta.14"
+  }
+}

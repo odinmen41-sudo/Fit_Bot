@@ -1,26 +1,61 @@
 name: fitbot-phase01
+x-log: &logs
+  driver: local
+  options:
+    max-size: "5m"
+    max-file: "3"
 services:
   db:
     image: postgres:17-bookworm
     environment:
       POSTGRES_DB: fit3
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a random hex password}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set a separate random hex password}
+      FIT_APP_PASSWORD: ${POSTGRES_PASSWORD:?set a random hex password}
     volumes:
       - data:/var/lib/postgresql/data
+      - ./ops/init-role.sh:/docker-entrypoint-initdb.d/fit-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL","pg_isready -U postgres -d fit3"]
-      interval: 3s
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d fit3"]
+      interval: 5s
       timeout: 3s
       retries: 20
+    logging: *logs
     restart: unless-stopped
+    networks: [private]
   bot:
     build: .
-    env_file: .env
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/fit3
+      DATABASE_URL: postgres://fitapp:${POSTGRES_PASSWORD}@db:5432/fit3
+      STAGING_BOT_TOKEN: ${STAGING_BOT_TOKEN:?missing token}
+      STAGING_BOT_ID: ${STAGING_BOT_ID:?missing bot id}
+      OWNER_ID: ${OWNER_ID:?missing owner id}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?missing API key}
+      OPENAI_MODEL: ${OPENAI_MODEL:?missing model}
+      TZ_NAME: ${TZ_NAME:-Europe/Moscow}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-10000}
+      AI_OUTPUT_LIMIT: ${AI_OUTPUT_LIMIT:-200}
+      AI_DAILY_CALLS: ${AI_DAILY_CALLS:-0}
     depends_on:
       db:
         condition: service_healthy
-    restart: on-failure:5
+    healthcheck:
+      test: ["CMD","node","ops/health.mjs"]
+      interval: 30s
+      start_period: 60s
+      timeout: 8s
+      retries: 3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private,default]
+    logging: *logs
+    restart: unless-stopped
 volumes:
   data:
+networks:
+  private:
+    internal: true
+  default: {}

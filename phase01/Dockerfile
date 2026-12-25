@@ -1,7 +1,9 @@
-FROM node:26.7.0-bookworm-slim
+FROM node:24-bookworm-slim
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 RUN npm ci --omit=dev
-COPY 001.sql core.mjs intent.mjs main.mjs ./
+COPY *.sql *.mjs ./
+COPY ops/health.mjs ops/health.mjs
 USER node
 CMD ["node","main.mjs"]

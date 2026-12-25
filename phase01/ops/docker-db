@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+mkdir -p .fit-local
+db() { docker compose exec -T db "$@"; }
+case "${1:-}" in
+  backup)
+    path="$(mktemp -d .fit-local/dump-XXXXXXXX)/fit3.dump"
+    db pg_dump -Fc -U postgres -d fit3 > "$path"
+    db pg_restore -l < "$path" >/dev/null
+    echo "$path"
+    ;;
+  restore)
+    [[ -s "$2" ]] || exit 1
+    target="fit3_check_$(date +%s)"
+    db createdb -U postgres "$target"
+    db pg_restore -U postgres --single-transaction --exit-on-error --no-owner --role=postgres -d "$target" < "$2"
+    db psql -U postgres -d "$target" -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM fit3.measurements'
+    echo "Проверочная БД $target. Исходная база не изменена."
+    ;;
+  *) echo 'backup | restore <file.dump>'; exit 2 ;;
+esac

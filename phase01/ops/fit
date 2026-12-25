@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  setup)
+    if [[ ! -d node_modules/embedded-postgres ]]; then npm ci; fi
+    exec node ops/local.mjs setup ;;
+  configure)
+    [[ -t 0 ]] || { echo "Откройте Терминал для защищённого ввода."; exit 1; }
+    read -rsp 'Токен нового тестового Telegram-бота: ' token
+    echo
+    read -rsp 'Ваш числовой Telegram ID: ' owner
+    echo
+    read -rsp 'Ключ OpenAI API: ' key
+    echo
+    printf '%s\n' "$token" "$owner" "$key" | node ops/local.mjs configure ;;
+  test) exec npm test ;;
+  *) exec node ops/local.mjs "$@" ;;
+esac

@@ -1,2 +1,11 @@
-.env*
-node_modules
+*
+!package*.json
+!*.sql
+!*.mjs
+!ops
+**/*test*.mjs
+smoke-fixture.mjs
+legacy.mjs
+
+!ops/health.mjs
+!ops/init-role.sh

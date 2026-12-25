@@ -27,6 +27,12 @@ async function prepare(db, row, ai, tz) {
     )
       payload = await graph(db, row, tz);
     else payload = { reply: await answer(db, row, ai, tz) };
+    if (
+      row.body.trim() === "/start" &&
+      /^[\p{L} -]{1,32}$/u.test(process.env.OWNER_NAME || "")
+    ) {
+      payload.reply = process.env.OWNER_NAME + ", привет! " + payload.reply;
+    }
     if (payload.reply.length > 4000)
       payload.reply = payload.reply.slice(0, 3900) + "\n… Уточни период.";
     await db.query(

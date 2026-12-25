@@ -54,7 +54,8 @@ function validate(c) {
     c.STAGING_BOT_TOKEN.split(":")[0] !== c.STAGING_BOT_ID ||
     !/^[1-9]\d*$/.test(c.OWNER_ID) ||
     !Number.isSafeInteger(Number(c.OWNER_ID)) ||
-    !/^sk-[\w-]{12,}$/.test(c.OPENAI_API_KEY) ||
+    ((Number(c.AI_DAILY_CALLS) > 0 || c.OPENAI_API_KEY) &&
+      !/^sk-[\w-]{12,}$/.test(c.OPENAI_API_KEY)) ||
     !c.OPENAI_MODEL
   )
     fail("Настройте доступы через ./ops/fit configure.");
@@ -307,12 +308,19 @@ async function run() {
       );
       break;
     case "configure": {
-      const [token, owner, key] = read(0).split("\n");
+      const [token, owner, key, calls, display = ""] = read(0).split("\n");
+      if (
+        !/^\d{1,4}$/.test(calls || "0") ||
+        !/^[\p{L} -]{0,32}$/u.test(display)
+      )
+        fail("Проверьте имя и лимит.");
       const changes = {
         STAGING_BOT_TOKEN: token,
         STAGING_BOT_ID: token.split(":")[0],
         OWNER_ID: owner,
         OPENAI_API_KEY: key,
+        AI_DAILY_CALLS: calls || "0",
+        OWNER_NAME: display,
       };
       validate({ ...cfg(), ...changes });
       let text = read(".env");

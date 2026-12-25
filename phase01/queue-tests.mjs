@@ -166,4 +166,82 @@ export async function queueTests(t, db) {
       Math.round((process.memoryUsage().rss - rss) / 1048576),
     );
   });
+
+  await t.test(
+    "rollback between domain write and committed reply",
+    async () => {
+      const id = enqueue("Вес 78 кг");
+      const broken = {
+        query: (sql, args) => {
+          if (sql.includes("SET reply="))
+            throw Object.assign(Error("connection interrupted"), {
+              code: "08006",
+            });
+          return db.query(sql, args);
+        },
+      };
+      await assert.rejects(
+        worker(broken, 3, 7, tg, async () => {})(),
+        /connection interrupted/,
+      );
+      assert.equal(await count(), 1005);
+      assert.equal(
+        (await sql("SELECT reply FROM fit3.inbox WHERE bot=3 AND uid=$1", [id]))
+          .reply,
+        null,
+      );
+      await poll();
+      assert.equal(await count(), 1006);
+      assert.equal(
+        (
+          await sql(
+            "SELECT count(*)::int AS n FROM fit3.versions WHERE bot=3 AND mid=$1",
+            [id],
+          )
+        ).n,
+        1,
+      );
+    },
+  );
+  await t.test("stale prompt never sent after cancellation", async () => {
+    const id = enqueue("Удали последнюю запись");
+    enqueue("/cancel");
+    fail = (args) => {
+      if (args.text.includes("Да или нет?")) throw Error("offline");
+    };
+    await assert.rejects(poll(), /offline/);
+    fail = null;
+    const n = sent.length;
+    await poll();
+    assert.equal(sent.length, n);
+    assert.equal(
+      (await sql("SELECT failed FROM fit3.inbox WHERE bot=3 AND uid=$1", [id]))
+        .failed,
+      true,
+    );
+  });
+  await t.test("poll connection lost before receiving update", async () => {
+    const id = enqueue("Вес 79 кг");
+    await assert.rejects(
+      worker(
+        db,
+        3,
+        7,
+        async () => {
+          throw Error("offline");
+        },
+        async () => {},
+      )(),
+      /offline/,
+    );
+    assert.equal(await poll(), id + 1);
+    assert.equal(await count(), 1007);
+  });
+  await t.test("disabled AI cannot reserve", async () => {
+    await assert.rejects(budget(db, 4, "zero", 0)(), /quota/);
+    assert.equal(
+      await sql("SELECT * FROM fit3.ai_usage WHERE bot=4"),
+      undefined,
+    );
+  });
 }

@@ -18,7 +18,7 @@ async function main() {
     "STAGING_BOT_ID",
     "OWNER_ID",
     "DATABASE_URL",
-    "OPENAI_API_KEY",
+
     "OPENAI_MODEL",
   ]) {
     if (!env[name]) throw Error("Missing " + name);
@@ -27,12 +27,16 @@ async function main() {
   const bot = number("STAGING_BOT_ID", 0, 1, Number.MAX_SAFE_INTEGER);
   const tz = env.TZ_NAME || "Europe/Moscow";
   new Intl.DateTimeFormat("ru", { timeZone: tz });
-  const client = new OpenAI({
-    apiKey: env.OPENAI_API_KEY,
-    baseURL: "https://api.openai.com/v1",
-    timeout: number("AI_TIMEOUT_MS", 10000, 500, 60000),
-    maxRetries: 0,
-  });
+  const calls = number("AI_DAILY_CALLS", 0, 0, 5000);
+  if (calls && !env.OPENAI_API_KEY) throw Error("Missing OPENAI_API_KEY");
+  const client =
+    calls &&
+    new OpenAI({
+      apiKey: env.OPENAI_API_KEY,
+      baseURL: "https://api.openai.com/v1",
+      timeout: number("AI_TIMEOUT_MS", 10000, 500, 60000),
+      maxRetries: 0,
+    });
   const tg = transport(env.STAGING_BOT_TOKEN);
   const config = {
     connectionString: env.DATABASE_URL,
@@ -42,12 +46,16 @@ async function main() {
   };
   const pool = new pg.Pool({ ...config, max: 1 });
   pool.on("error", () => console.warn("Usage database disconnected"));
-  const ai = classifier(
-    client,
-    env.OPENAI_MODEL,
-    number("AI_OUTPUT_LIMIT", 200, 64, 2000),
-    budget(pool, bot, env.OPENAI_MODEL, number("AI_DAILY_CALLS", 0, 0, 5000)),
-  );
+  const ai = !calls
+    ? async () => {
+        throw Error("AI disabled");
+      }
+    : classifier(
+        client,
+        env.OPENAI_MODEL,
+        number("AI_OUTPUT_LIMIT", 200, 64, 2000),
+        budget(pool, bot, env.OPENAI_MODEL, calls),
+      );
   let offset,
     wait = 1000;
   while (true) {

@@ -1,3 +1,4 @@
+import { examples } from "./examples.mjs";
 import { domainTests } from "./domain-tests.mjs";
 import { readFileSync } from "node:fs";
 import { queueTests } from "./queue-tests.mjs";
@@ -167,6 +168,7 @@ test("phase01 PostgreSQL", async (t) => {
 
   await queueTests(t, db);
   await domainTests(t, db);
+  await examples(t, db);
   await t.test("fresh Node processes and disk restart", async () => {
     await db.end();
     db = null;

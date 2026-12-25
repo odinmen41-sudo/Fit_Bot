@@ -3,6 +3,10 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-}" in
+  onboard)
+    ./ops/fit setup
+    ./ops/fit configure
+    exec ./ops/fit start ;;
   setup)
     if [[ ! -d node_modules/embedded-postgres ]]; then npm ci; fi
     exec node ops/local.mjs setup ;;
@@ -12,9 +16,14 @@ case "${1:-}" in
     echo
     read -rsp 'Ваш числовой Telegram ID: ' owner
     echo
-    read -rsp 'Ключ OpenAI API: ' key
+    read -rsp 'Ключ OpenAI API (Enter без AI): ' key
     echo
-    printf '%s\n' "$token" "$owner" "$key" | node ops/local.mjs configure ;;
+    calls=0
+    if [[ -n "$key" ]]; then
+      read -rp 'Суточный лимит платных вызовов AI (Enter = 0, отключено): ' calls
+    fi
+    read -rp 'Как к тебе обращаться? (Enter — без имени): ' display
+    printf '%s\n' "$token" "$owner" "$key" "${calls:-0}" "$display" | node ops/local.mjs configure ;;
   test) exec npm test ;;
   *) exec node ops/local.mjs "$@" ;;
 esac

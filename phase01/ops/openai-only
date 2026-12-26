@@ -1,0 +1,13 @@
+#!/bin/bash
+set +x
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ -t 0 ]] || { echo "Откройте в Терминале."; exit 1; }
+if node ops/openai-access.mjs check; then exit 0; else status=$?; fi
+if [[ "$status" != 2 && "$status" != 3 ]]; then exit "$status"; fi
+read -rsp 'OPENAI_API_KEY (ввод скрыт, Enter — отмена): ' key
+echo
+[[ -n "$key" ]] || exit 0
+printf '%s\n' "$key" | node ops/openai-access.mjs save
+unset key

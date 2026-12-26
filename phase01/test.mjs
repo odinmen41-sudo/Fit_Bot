@@ -76,7 +76,7 @@ test("phase01 PostgreSQL", async (t) => {
     await db?.end();
     db = server.getPgClient();
     await connect(db, 1);
-    poll = worker(db, 1, 7, tg, ai);
+    poll = worker(db, 1, 7, tg, ai, undefined, async () => "Съел 100 г банана");
   }
   await t.test("upgrade 001 with existing data", async () => {
     db = server.getPgClient();
@@ -96,7 +96,7 @@ test("phase01 PostgreSQL", async (t) => {
     assert.equal(
       (await db.query("SELECT count(*)::int AS n FROM fit3.migrations")).rows[0]
         .n,
-      7,
+      8,
     );
   });
   const count = async () =>
@@ -112,7 +112,7 @@ test("phase01 PostgreSQL", async (t) => {
         date: now,
         chat: { type: "private", id: user },
         from: { id: user },
-        text,
+        ...(typeof text === "string" ? { text } : { voice: text }),
       },
     });
     assert.equal(await poll(), id + 1);

@@ -1,3 +1,4 @@
+import { speechClient, whisper } from "./speech.mjs";
 import { groqClassifier, groqModel } from "./groq.mjs";
 import { existsSync, unlinkSync } from "node:fs";
 import pg from "pg";
@@ -83,7 +84,21 @@ async function main() {
       if (me.id !== bot || (await tg("getWebhookInfo")).url)
         throw Error("Wrong bot or active webhook");
       await connect(db, bot);
-      const poll = worker(db, bot, owner, tg, ai, tz);
+      const poll = worker(
+        db,
+        bot,
+        owner,
+        tg,
+        ai,
+        tz,
+        groq && calls
+          ? speechClient(
+              env,
+              tg,
+              budget(pool, bot, whisper, Math.min(30, calls)),
+            )
+          : undefined,
+      );
       console.log("Polling active");
       const probe = ".fit-local/check-groq-once";
       if (

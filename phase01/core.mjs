@@ -1,3 +1,4 @@
+import { speech } from "./speech.mjs";
 import { migrate } from "./migrations.mjs";
 import { answer } from "./domain.mjs";
 import { graph } from "./chart.mjs";
@@ -9,11 +10,15 @@ export async function connect(db, bot) {
   await migrate(db);
 }
 
-async function prepare(db, row, ai, tz) {
+async function prepare(db, row, ai, tz, transcribe) {
   await db.query("BEGIN");
   try {
     let payload;
-    if (!row.body)
+    const spoken = await speech(db, row, transcribe, (text) =>
+      answer(db, { ...row, body: text }, ai, tz),
+    );
+    if (spoken) payload = { reply: spoken };
+    else if (!row.body)
       payload = {
         reply: "Пока я принимаю только текст. Напиши, например, «Вес 82 кг».",
       };
@@ -36,7 +41,7 @@ async function prepare(db, row, ai, tz) {
     if (payload.reply.length > 4000)
       payload.reply = payload.reply.slice(0, 3900) + "\n… Уточни период.";
     await db.query(
-      "UPDATE fit3.inbox SET reply=$3,photo=$4 WHERE bot=$1 AND uid=$2",
+      "UPDATE fit3.inbox SET reply=$3,photo=$4,voice=NULL WHERE bot=$1 AND uid=$2",
       [row.bot, row.uid, payload.reply, payload.photo],
     );
     await db.query("COMMIT");
@@ -47,7 +52,15 @@ async function prepare(db, row, ai, tz) {
   }
 }
 
-export function worker(db, bot, owner, tg, ai, tz = "Europe/Moscow") {
+export function worker(
+  db,
+  bot,
+  owner,
+  tg,
+  ai,
+  tz = "Europe/Moscow",
+  transcribe,
+) {
   async function drain() {
     let error;
     const queue = await db.query(
@@ -57,7 +70,7 @@ export function worker(db, bot, owner, tg, ai, tz = "Europe/Moscow") {
     );
     for (const row of queue.rows) {
       try {
-        if (!row.reply) await prepare(db, row, ai, tz);
+        if (!row.reply) await prepare(db, row, ai, tz, transcribe);
         else if (row.reply.endsWith("Да или нет?")) {
           const active = await db.query(
             "SELECT 1 FROM fit3.dialog WHERE bot=$1 AND owner=$2 AND state->>'promptMid'=$3",
@@ -122,9 +135,23 @@ export function worker(db, bot, owner, tg, ai, tz = "Europe/Moscow") {
             ? m.text.replaceAll("\0", " ").slice(0, 4096)
             : "";
         await db.query(
-          `INSERT INTO fit3.inbox(bot,uid,owner,mid,at_time,body)
-          VALUES($1,$2,$3,$4,to_timestamp($5),$6) ON CONFLICT DO NOTHING`,
-          [bot, u.update_id, owner, m.message_id, m.date, body],
+          `INSERT INTO fit3.inbox(bot,uid,owner,mid,at_time,body,voice)
+          VALUES($1,$2,$3,$4,to_timestamp($5),$6,$7) ON CONFLICT DO NOTHING`,
+          [
+            bot,
+            u.update_id,
+            owner,
+            m.message_id,
+            m.date,
+            body,
+            m.voice
+              ? {
+                  file_id: m.voice.file_id,
+                  file_size: m.voice.file_size,
+                  duration: m.voice.duration,
+                }
+              : null,
+          ],
         );
       }
       offset = u.update_id + 1;

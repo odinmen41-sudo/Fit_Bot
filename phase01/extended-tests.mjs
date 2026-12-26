@@ -68,4 +68,20 @@ export async function extended(t, send, restart) {
     await say("История тренировок", /поясницу/);
     await deliver(4, s);
   });
+  await t.test(
+    "05: consent, confirmation after restart, replay, revocation",
+    async () => {
+      const v = { file_id: "dummy", duration: 4, file_size: 100 };
+      await say(v, /согласие/);
+      await say("Разрешаю голос Groq", /включено/);
+      await say({ ...v, duration: 91 }, /Лимит/);
+      await say(v, /Распознано/);
+      await restart();
+      await say("Подтверждаю голос", /ккал 96|уже записана/);
+      await send(id, "Подтверждаю голос");
+      await say("Подтверждаю голос", /Нет актуальной/);
+      await say("/voiceoff", /отключён/);
+      await say(v, /согласие/);
+    },
+  );
 }

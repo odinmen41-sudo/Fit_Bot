@@ -19,6 +19,7 @@ export async function migrate(db) {
       "005.sql",
       "006.sql",
       "007.sql",
+      "008.sql",
     ];
     if (applied.length > files.length) throw Error("Newer DB");
     for (const [index, name] of files.entries()) {

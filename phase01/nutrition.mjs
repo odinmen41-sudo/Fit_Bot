@@ -33,9 +33,19 @@ const help =
 export async function nutrition(
   { query, set, state, today, day, at, mid, owner },
   body,
+  references,
 ) {
   let t = normalize(body);
   const pending = state.food;
+  if (pending && /^(молоке|воде)$/.test(t)) t = "на " + t;
+  if (
+    pending &&
+    /^\d+(?:\.\d+)?$/.test(t) &&
+    pending.meal.items.some(
+      (i) => i.id === pending.target && !i.quantity && /овсян/.test(i.raw),
+    )
+  )
+    t += " г";
   if (state.topic === "food" && /^(а )?(за неделю|вчера|сегодня)\??$/.test(t))
     t = "питание " + t;
   if (/^(моя )?цель кбжу\?$/.test(t)) t = "покажи цель кбжу";
@@ -176,7 +186,7 @@ export async function nutrition(
       "SELECT mid,meal,day::text AS date FROM fit3.food_meal WHERE bot=$1 AND owner=$2 AND NOT deleted AND day BETWEEN $3::date-($4::int-1) AND $3::date ORDER BY day DESC,mid DESC",
       [date, days],
     );
-  if (summary && !fact && !changing) {
+  if (summary && !fact && !changing && t !== "сохранить без кбжу") {
     const week = /недел|7 дн/.test(t),
       remaining = /остал|до цели/.test(t);
     const rows = await load(week ? 7 : 1);
@@ -290,7 +300,12 @@ export async function nutrition(
   }
   let draft;
   try {
-    if (pending && !fact) {
+    if (pending?.missing && t === "сохранить без кбжу") {
+      draft = pending;
+      draft.allowIncomplete = true;
+    } else if (pending && !fact) {
+      if (pending.missing)
+        return "Уточнение сохранено. Напиши «сохранить без КБЖУ» или «отмена».";
       if (
         /^(?:на воде|на молоке|сухая|сухой|готовый|\d+(?:\.\d+)?\s*(?:%|г|грамма|грамм|граммов|мл|шт))$/.test(
           t,
@@ -298,7 +313,7 @@ export async function nutrition(
       ) {
         draft = pending;
         const i = draft.meal.items.find((i) => i.id === draft.target);
-        const updated = identify(i.raw + " " + t, i.id, p);
+        const updated = identify(i.raw + " " + t, i.id, p, references);
         if (!updated.quantity || question(updated) === question(i))
           return question(i);
         Object.assign(i, updated);
@@ -315,7 +330,9 @@ export async function nutrition(
       const raw = t.replace(intake, "").replace(/^(?:сегодня|вчера) /, "");
       if (!/[а-яa-z]{2}/i.test(raw.replace(/граммов|грамма|грамм|мл|шт/g, "")))
         return;
-      const items = split(raw).map((text, j) => identify(text, String(j), p));
+      const items = split(raw).map((text, j) =>
+        identify(text, String(j), p, references),
+      );
       draft = {
         date,
         extra: /^еще /.test(t),
@@ -335,6 +352,17 @@ export async function nutrition(
   const m = draft.meal;
   const next = m.items.find(question);
   if (next) return finish(question(next), { ...draft, target: next.id });
+  const missing = m.items.find(
+    (i) =>
+      !i.recipe && !i.product && /овсян|хлопь/.test(i.raw) && i.preparation,
+  );
+  if (missing && !draft.allowIncomplete)
+    return finish(
+      "Нет состава для «" +
+        missing.raw +
+        "». Блюдо пока не записано. Напиши «сохранить без КБЖУ» или «отмена».",
+      { ...draft, missing: true, target: missing.id },
+    );
   if (!draft.extra) {
     const repeated = await query(
       "SELECT 1 FROM fit3.food_meal WHERE bot=$1 AND owner=$2 AND day=$3 AND NOT deleted AND meal->'items'=$4::jsonb AND (meal->>'at')::timestamptz BETWEEN $5::timestamptz-interval '60 seconds' AND $5::timestamptz",

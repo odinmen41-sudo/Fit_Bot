@@ -84,7 +84,7 @@ export function split(text) {
     .split(/\s*[,;+\n]\s*|\s+и\s+(?=\d)|(?<=\d\s?(?:г|мл|граммов))\s+и\s+/u)
     .filter(Boolean);
 }
-export function identify(raw, id, p) {
+export function identify(raw, id, p, references = catalog) {
   const i = candidate(raw, id);
   if (i.quantity?.value > 100000) throw Error("quantity");
   const name = raw
@@ -134,7 +134,7 @@ export function identify(raw, id, p) {
     if (!i.preparation && ["rice", "chicken"].includes(group))
       i.preparation = "cooked_water";
 
-    const found = catalog.find(
+    const found = references.find(
       (c) =>
         c.id === group + "-" + (i.preparation || "other") &&
         c.fatPercent === i.fatPercent,

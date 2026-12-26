@@ -1,5 +1,45 @@
+import { nutrition } from "./nutrition.mjs";
+import { products } from "./foods.mjs";
 import assert from "node:assert/strict";
 export async function nutritionTests(t, send, reboot) {
+  for (const [idx, reply] of ["на молоке", "молоке"].entries()) {
+    await t.test(
+      "NUT-E2E-02-05_" + (idx + 2) + " milk unavailable keeps draft",
+      async () => {
+        const waterOnly = products({ products: [] }).filter(
+          (x) => x.id === "oats-cooked_water",
+        );
+        assert.equal(waterOnly.length, 1);
+        const saved = [];
+        const ctx = {
+          state: {},
+          today: "2026-01-02",
+          mid: 1,
+          owner: 7,
+          at: new Date("2026-01-02T12:00Z"),
+          query: async (sql, args) => {
+            if (sql.startsWith("INSERT INTO fit3.food_meal"))
+              saved.push(args[2]);
+            return [];
+          },
+          set: (msg, patch) => {
+            ctx.state = patch;
+            return msg;
+          },
+        };
+        const run = (text) => nutrition(ctx, text, waterOnly);
+        assert.match(await run("Съел овсяную кашу 250 г"), /на воде/);
+        assert.match(await run(reply), /Нет состава/);
+        assert.equal(saved.length, 0);
+        const item = ctx.state.food.meal.items[0];
+        assert.equal(item.preparation, "cooked_milk");
+        assert.equal(item.product, null);
+        assert.match(await run("сохранить без КБЖУ"), /ккал \?/);
+        assert.equal(saved.length, 1);
+        assert.equal(ctx.state.food, null);
+      },
+    );
+  }
   await t.test(
     "nutrition: clarification across PG restart, duplicate, goal, revision, week",
     async () => {

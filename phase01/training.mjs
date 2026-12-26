@@ -122,7 +122,7 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
   )
     return "Уточни упражнение и вес каждой гантели или их суммарный вес.";
 
-  let compare = /сравни|сравнение|динамик/.test(t);
+  let compare = /что изменилось|сравни|сравнение|динамик/.test(t);
   let history = /истори|покажи|когда|сколько|результат|прогресс/.test(t);
   let best = /рекорд|личный максимум/.test(t);
   const shorthand =

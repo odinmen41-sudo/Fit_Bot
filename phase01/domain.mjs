@@ -1,3 +1,4 @@
+import { overview } from "./analytics.mjs";
 import { recovery } from "./recovery.mjs";
 import { training } from "./training.mjs";
 import { nutrition } from "./nutrition.mjs";
@@ -16,7 +17,7 @@ const iso = (d) => d.toISOString().slice(0, 10);
 const shift = (date, days) => iso(new Date(Date.parse(date) + days * 86400000));
 const ru = (date) => date.split("-").reverse().join(".");
 const help =
-  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel. Дневник питания — /food. Тренировки — /training.";
+  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel. Дневник питания — /food. Тренировки — /training. Восстановление — /recovery. Голос — /voice. Сводка — /coach.";
 const invalidDate =
   "Уточни дату измерения. Например, «Вес за 15 октября 2025 — 82,5 кг». Будущие даты записывать нельзя.";
 const stale = "Запись уже изменилась. Уточни действие заново.";
@@ -705,6 +706,8 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
       ...(state.ask || state.edit || state.pending ? state : {}),
       ...(metric ? { metric } : {}),
     });
+  const overviewReply = await overview({ query, today, tz, at }, body, ai);
+  if (overviewReply) return overviewReply;
   const wellness = await recovery({ query, set, today, mid }, body);
   if (wellness !== undefined) return wellness;
   const workout = await training(

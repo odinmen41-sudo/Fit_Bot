@@ -1,3 +1,5 @@
+import { groqClassifier } from "./groq.mjs";
+import { parseEnv } from "node:util";
 import { extended } from "./extended-tests.mjs";
 import { trainingTests } from "./training-tests.mjs";
 import { nutritionTests } from "./nutrition-tests.mjs";
@@ -72,11 +74,31 @@ test("phase01 PostgreSQL", async (t) => {
     }),
     "fake",
   );
+  let called = false;
+  async function coach(text, ctx) {
+    if (ctx?.topic !== "coach") return ai(text, ctx);
+    if (process.env.FIT_DELIVER !== "7" || called) throw Error("offline test");
+    called = true;
+    const real = groqClassifier(
+      parseEnv(readFileSync(".env", "utf8")),
+      async () => (u) =>
+        console.log("Groq tokens", u.input_tokens, u.output_tokens),
+    );
+    return real(text, ctx);
+  }
   async function restart() {
     await db?.end();
     db = server.getPgClient();
     await connect(db, 1);
-    poll = worker(db, 1, 7, tg, ai, undefined, async () => "Съел 100 г банана");
+    poll = worker(
+      db,
+      1,
+      7,
+      tg,
+      coach,
+      undefined,
+      async () => "Съел 100 г банана",
+    );
   }
   await t.test("upgrade 001 with existing data", async () => {
     db = server.getPgClient();

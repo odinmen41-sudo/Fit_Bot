@@ -103,4 +103,32 @@ export async function extended(t, send, restart) {
       await deliver(6, s);
     },
   );
+  await t.test(
+    "07: cross-domain summaries, scoped data and offline coach",
+    async () => {
+      const s = await say("Как прошла моя неделя?", /Факты/);
+      for (const part of [
+        "Вес:",
+        "Тренировки:",
+        "Восстановление:",
+        "Питание:",
+        "180 мин",
+        "Остаток",
+      ])
+        assert.ok(s.includes(part), part);
+      await send(id, "Как прошла моя неделя?");
+      await restart();
+      assert.equal(await say("Сводка за неделю", /Факты/), s);
+      await say("Сводка за месяц", /из 30/);
+      await say("Как я питаюсь относительно своей цели?", /Остаток/);
+      await say("Когда я последний раз тренировал ноги?", /Не нашёл/);
+      await say("Что изменилось в моих тренировках?", /Сравнение/);
+      const summary = await say(
+        "/coach за неделю",
+        process.env.FIT_DELIVER === "7" ? /выбор AI/ : /локально/,
+      );
+      await say("Коуч за день", /локально/);
+      await deliver(7, summary);
+    },
+  );
 }

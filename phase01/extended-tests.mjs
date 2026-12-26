@@ -131,4 +131,29 @@ export async function extended(t, send, restart) {
       await deliver(7, summary);
     },
   );
+  await t.test(
+    "05: transcript confirmation uses each domain and cancellation",
+    async () => {
+      const preview = async (text) =>
+        say({ file_id: text, duration: 5, file_size: 100 }, /Распознано/);
+      const confirm = async (text, re) => {
+        await preview(text);
+        return say("подтверждаю голос", re);
+      };
+      await say("Разрешаю голос Groq", /включено/);
+      await confirm("Вес 81,5 кг.", /Записал/);
+      await confirm("История веса", /81,5/);
+      await confirm("Съел 250 г овсянки", /на воде/);
+      await confirm("На молоке.", /255/);
+      await confirm("Спал 7 часов.", /420 мин/);
+      await confirm("Начинаем тренировку ног.", /Начали/);
+      await confirm("Жим лежа 60 кг на 8 повторений.", /480 кг/);
+      await confirm("Исправь последний на 65.", /520 кг/);
+      await preview("Жим лёжа 100 на 6");
+      await say("отмена", /отменён/);
+      await say("подтверждаю голос", /Нет актуальной/);
+      await say("Тренировка закончена", /Подходов: 1/);
+      await say("/voiceoff", /отключён/);
+    },
+  );
 }

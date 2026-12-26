@@ -56,7 +56,7 @@ export function speechClient(env, tg, reserve) {
     return result.text.trim();
   };
 }
-export async function speech(db, row, transcribe, route) {
+export async function speech(db, row, transcribe, route, tz = "Europe/Moscow") {
   const { bot, owner, voice, at_time: at, mid } = row;
   const q = (sql, ...args) => db.query(sql, [bot, owner, ...args]);
   const cmd = row.body.trim().toLowerCase();
@@ -113,9 +113,10 @@ export async function speech(db, row, transcribe, route) {
       s.expires <= at ||
       !(
         await q(
-          "SELECT 1 FROM fit3.inbox WHERE bot=$1 AND owner=$2 AND mid=$3 AND sent AND at_time<=$4",
+          "SELECT 1 FROM fit3.inbox WHERE bot=$1 AND owner=$2 AND mid=$3 AND sent AND at_time<=$4 AND (at_time AT TIME ZONE $5)::date=($4::timestamptz AT TIME ZONE $5)::date",
           s.asked,
           at,
+          tz,
         )
       ).rowCount
     )

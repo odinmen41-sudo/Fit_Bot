@@ -90,14 +90,8 @@ test("phase01 PostgreSQL", async (t) => {
     await db?.end();
     db = server.getPgClient();
     await connect(db, 1);
-    poll = worker(
-      db,
-      1,
-      7,
-      tg,
-      coach,
-      undefined,
-      async () => "Съел 100 г банана",
+    poll = worker(db, 1, 7, tg, coach, undefined, async (v) =>
+      v.file_id === "dummy" ? "Съел 100 г банана" : v.file_id,
     );
   }
   await t.test("upgrade 001 with existing data", async () => {

@@ -14,8 +14,12 @@ async function prepare(db, row, ai, tz, transcribe) {
   await db.query("BEGIN");
   try {
     let payload;
-    const spoken = await speech(db, row, transcribe, (text) =>
-      answer(db, { ...row, body: text }, ai, tz),
+    const spoken = await speech(
+      db,
+      row,
+      transcribe,
+      (text) => answer(db, { ...row, body: text }, ai, tz),
+      tz,
     );
     if (spoken) payload = { reply: spoken };
     else if (!row.body)

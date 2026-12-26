@@ -63,6 +63,16 @@ test("isolated rehearsal, duplicate, mismatch rollback and restart", async () =>
     await send("Вес 96 кг");
     assert.match(reply, /Шаг не пройден/);
     for (const [i, [text]] of cases.entries()) {
+      if (i === 25) {
+        await send(
+          "Если согласен передать тестовую речь в Groq (до 90 с, 4 МБ, текст останется в чате), напиши: Разрешаю голос Groq",
+        );
+        assert.match(reply, /за согласие/);
+        assert.equal(
+          (await db.query("SELECT * FROM fit3.speech WHERE enabled")).rowCount,
+          0,
+        );
+      }
       await send(i === 4 ? text + "»" : text, i === 26);
       if (reply.includes("Шаг не пройден"))
         throw Error("Step " + (i + 1) + " " + reply);

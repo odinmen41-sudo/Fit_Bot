@@ -60,6 +60,9 @@ export async function speech(db, row, transcribe, route, tz = "Europe/Moscow") {
   const { bot, owner, voice, at_time: at, mid } = row;
   const q = (sql, ...args) => db.query(sql, [bot, owner, ...args]);
   const cmd = row.body.trim().toLowerCase();
+  if (cmd.includes("разрешаю голос groq") && cmd !== "разрешаю голос groq") {
+    return "Не могу принять скопированную инструкцию за согласие. Голосовые настройки не изменены. Если согласен, отправь отдельным сообщением только три слова: Разрешаю голос Groq.";
+  }
   if (cmd === "/voice")
     return "Только синтетическая речь STAGING. Аудио до 90 с и 4 МБ передаётся Groq для распознавания. Текст остаётся в переписке. Для согласия напиши «разрешаю голос Groq», для отключения /voiceoff.";
   if (cmd === "разрешаю голос groq" || cmd === "/voiceoff") {

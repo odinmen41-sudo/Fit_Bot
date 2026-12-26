@@ -50,4 +50,22 @@ export async function extended(t, send, restart) {
       await deliver(3, s);
     },
   );
+  await t.test("04: observations survive replay and restart", async () => {
+    await say("Спал три часа, чувствую себя нормально", /180 мин/);
+    await say("Сегодня немного тянет поясницу", /Сохранено/);
+    await say("После вчерашней тренировки усталость 7 из 10", /Сохранено/);
+    await send(id, "После вчерашней тренировки усталость 7 из 10");
+    await say(
+      "Пульс 62, давление 120/80, стресс 3, готовность 6, качество сна 5, мышечная болезненность 4",
+      /Сохранено/,
+    );
+    await restart();
+    const s = await say(
+      "Какие данные о восстановлении у нас есть?",
+      /поясницу/,
+    );
+    assert.equal(s.split("усталость 7").length, 2);
+    await say("История тренировок", /поясницу/);
+    await deliver(4, s);
+  });
 }

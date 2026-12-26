@@ -191,6 +191,15 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
       );
     if (compare && matching.length < 2)
       return reply("Для сравнения нужны две тренировки с записями.");
+    for (const r of matching.slice(0, compare ? 2 : 10)) {
+      const notes = await query(
+        "SELECT note FROM fit3.recovery WHERE bot=$1 AND owner=$2 AND day=$3 ORDER BY mid DESC LIMIT 3",
+        [r.date],
+      );
+      r.recovery = notes.length
+        ? "Восстановление: " + notes.map((x) => x.note).join("; ")
+        : "Нет данных о восстановлении.";
+    }
     if (!matching.length) return reply("История тренировок пока пуста.");
     return reply(
       (compare ? "Сравнение двух последних тренировок" : "История тренировок") +
@@ -213,6 +222,7 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
                 r.journal.title +
                 (r.finished ? "" : " (открыта)"),
               metrics(r.journal.entries),
+              r.recovery,
               move ? list(r.journal.entries) : "",
             ]
               .filter(Boolean)

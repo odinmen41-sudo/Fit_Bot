@@ -1,3 +1,4 @@
+import {recovery} from "./recovery.mjs";
 import { training } from "./training.mjs";
 import { nutrition } from "./nutrition.mjs";
 const months =
@@ -704,6 +705,7 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
       ...(state.ask || state.edit || state.pending ? state : {}),
       ...(metric ? { metric } : {}),
     });
+  const wellness=await recovery({query,set,today,mid},body);if(wellness!==undefined)return wellness;
   const workout = await training(
     { query, set, state, today, at, mid },
     body,

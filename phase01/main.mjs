@@ -31,11 +31,14 @@ async function main() {
   new Intl.DateTimeFormat("ru", { timeZone: tz });
   const calls = number("AI_DAILY_CALLS", 0, 0, 5000);
   const provider = env.AI_PROVIDER ?? "openai";
-  if (!["openai", "groq"].includes(provider)) throw Error("Invalid AI_PROVIDER");
+  if (!["openai", "groq"].includes(provider))
+    throw Error("Invalid AI_PROVIDER");
   const groq = provider === "groq";
-  if (calls && !groq && !env.OPENAI_API_KEY) throw Error("Missing OPENAI_API_KEY");
+  if (calls && !groq && !env.OPENAI_API_KEY)
+    throw Error("Missing OPENAI_API_KEY");
   const client =
-    calls && !groq &&
+    calls &&
+    !groq &&
     new OpenAI({
       apiKey: env.OPENAI_API_KEY,
       baseURL: "https://api.openai.com/v1",
@@ -56,14 +59,17 @@ async function main() {
         throw Error("AI disabled");
       }
     : groq
-    ? groqClassifier(env, budget(pool, bot, groqModel, Math.min(100, calls)),
-        number("AI_TIMEOUT_MS", 10000, 500, 60000))
-    : classifier(
-        client,
-        env.OPENAI_MODEL,
-        number("AI_OUTPUT_LIMIT", 200, 64, 2000),
-        budget(pool, bot, env.OPENAI_MODEL, calls),
-      );
+      ? groqClassifier(
+          env,
+          budget(pool, bot, groqModel, Math.min(100, calls)),
+          number("AI_TIMEOUT_MS", 10000, 500, 60000),
+        )
+      : classifier(
+          client,
+          env.OPENAI_MODEL,
+          number("AI_OUTPUT_LIMIT", 200, 64, 2000),
+          budget(pool, bot, env.OPENAI_MODEL, calls),
+        );
   let offset,
     wait = 1000;
   while (true) {
@@ -80,15 +86,24 @@ async function main() {
       const poll = worker(db, bot, owner, tg, ai, tz);
       console.log("Polling active");
       const probe = ".fit-local/check-groq-once";
-      if (groq && calls && me.username === "pavel_ai_fitness_staging_bot" && existsSync(probe)) {
+      if (
+        groq &&
+        calls &&
+        me.username === "pavel_ai_fitness_staging_bot" &&
+        existsSync(probe)
+      ) {
         unlinkSync(probe);
         try {
           const intent = await ai("Покажи все замеры веса");
           if (intent !== "history") throw Error("Unexpected intent");
-          await tg("sendMessage", { chat_id: owner, text:
-            "STAGING · Проверка Groq. Запрос «Покажи все замеры веса» распознан как история веса. Данные не изменены." });
+          await tg("sendMessage", {
+            chat_id: owner,
+            text: "STAGING · Проверка Groq. Запрос «Покажи все замеры веса» распознан как история веса. Данные не изменены.",
+          });
           console.log("Groq probe delivered");
-        } catch { console.warn("Groq probe failed"); }
+        } catch {
+          console.warn("Groq probe failed");
+        }
       }
       while (!disconnected) {
         try {

@@ -11,7 +11,7 @@ export async function migrate(db) {
     const applied = (
       await db.query("SELECT * FROM fit3.migrations ORDER BY version")
     ).rows;
-    const files = ["001.sql", "002.sql", "003.sql"];
+    const files = ["001.sql", "002.sql", "003.sql", "004.sql"];
     if (applied.length > files.length) throw Error("Newer DB");
     for (const [index, name] of files.entries()) {
       const sql = readFileSync(new URL(name, import.meta.url), "utf8");

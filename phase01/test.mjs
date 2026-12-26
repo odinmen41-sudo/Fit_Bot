@@ -1,3 +1,4 @@
+import { nutritionTests } from "./nutrition-tests.mjs";
 import { conversations } from "./dialogue-tests.mjs";
 import { examples } from "./examples.mjs";
 import { domainTests } from "./domain-tests.mjs";
@@ -93,7 +94,7 @@ test("phase01 PostgreSQL", async (t) => {
     assert.equal(
       (await db.query("SELECT count(*)::int AS n FROM fit3.migrations")).rows[0]
         .n,
-      3,
+      4,
     );
   });
   const count = async () =>
@@ -177,6 +178,13 @@ test("phase01 PostgreSQL", async (t) => {
     await server.start();
     await restart();
     return db;
+  });
+  await nutritionTests(t, send, async () => {
+    await db.end();
+    db = null;
+    await server.stop();
+    await server.start();
+    await restart();
   });
   await t.test("fresh Node processes and disk restart", async () => {
     await db.end();

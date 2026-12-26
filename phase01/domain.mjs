@@ -1,3 +1,4 @@
+import { nutrition } from "./nutrition.mjs";
 const months =
   "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(
     " ",
@@ -13,7 +14,7 @@ const iso = (d) => d.toISOString().slice(0, 10);
 const shift = (date, days) => iso(new Date(Date.parse(date) + days * 86400000));
 const ru = (date) => date.split("-").reverse().join(".");
 const help =
-  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel.";
+  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel. Дневник питания — /food.";
 const invalidDate =
   "Уточни дату измерения. Например, «Вес за 15 октября 2025 — 82,5 кг». Будущие даты записывать нельзя.";
 const stale = "Запись уже изменилась. Уточни действие заново.";
@@ -597,6 +598,16 @@ async function route(ctx, raw, ai) {
       metric: state.metric,
       hasFocus: !!state.focus,
     });
+    if (["food_day", "food_week", "food_left"].includes(intent)) {
+      return nutrition(
+        ctx,
+        {
+          food_day: "питание сегодня",
+          food_week: "питание за неделю",
+          food_left: "сколько осталось до цели",
+        }[intent],
+      );
+    }
     if (intent === "ask")
       return set("Сколько показали весы?", {
         ask: true,
@@ -692,6 +703,33 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
       ...(state.ask || state.edit || state.pending ? state : {}),
       ...(metric ? { metric } : {}),
     });
+  let foodText = body;
+  // Resolve indirect food questions before the weight router sees "последние".
+  if (
+    /съесть|съедено|по рациону|по еде|по белкам|по жирам|по углеводам/i.test(
+      body,
+    ) &&
+    /напомни|сколько|что |покажи|итог/i.test(body) &&
+    !/вес|кг/i.test(body)
+  ) {
+    let intent;
+    try {
+      intent = await ai(body, { topic: "food" });
+    } catch {}
+    const mapped = {
+      food_day: "питание сегодня",
+      food_week: "питание за неделю",
+      food_left: "сколько осталось до цели",
+    };
+    if (!Object.hasOwn(mapped, intent))
+      return "Уточни запрос: питание сегодня, за неделю или остаток до цели?";
+    foodText = mapped[intent];
+  }
+  const food = await nutrition(
+    { query, set, state, today, day, at, mid, owner },
+    foodText,
+  );
+  if (food !== undefined) return food;
   let offline = false;
   const safeAI = async (...args) => {
     try {
@@ -704,7 +742,21 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
     }
   };
   const reply = await route(
-    { query, set, keep, mid, state, today, at, tz, day, clock, label, stamp },
+    {
+      query,
+      set,
+      keep,
+      mid,
+      state,
+      today,
+      at,
+      tz,
+      day,
+      clock,
+      label,
+      stamp,
+      owner,
+    },
     body,
     safeAI,
   );

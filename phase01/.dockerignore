@@ -10,3 +10,4 @@ legacy.mjs
 !ops/health.mjs
 !ops/init-role.sh
 examples.mjs
+!future/contracts.mjs

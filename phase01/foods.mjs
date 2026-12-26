@@ -1,3 +1,4 @@
+import { additions, matchVariant } from "./catalog.mjs";
 import { candidate, Product, summarize } from "./future/contracts.mjs";
 export const keys = ["kcal", "protein", "fat", "carbs"];
 export const macros = (a) => Object.fromEntries(keys.map((k, i) => [k, a[i]]));
@@ -73,6 +74,7 @@ const catalog = [
     macros: macros(values),
   }),
 );
+catalog.push(...additions);
 export const products = (p) => [...catalog, ...p.products];
 export const qty = (q) =>
   q
@@ -93,9 +95,13 @@ export function identify(raw, id, p, references = catalog) {
     .trim();
   const recipe = p.recipes.findLast((x) => x.name === name);
   const custom = p.products.findLast((x) => x.name === name);
+  const variant = matchVariant(name, references);
   if (recipe) i.recipe = ref(recipe);
   else if (custom) i.product = ref(custom);
-  else {
+  else if (variant) {
+    i.product = ref(variant);
+    i.preparation = variant.preparation;
+  } else {
     const food = name
       .replace(/\d+(?:\.\d+)?\s*%/g, "")
       .replace(

@@ -69,9 +69,14 @@ export async function nutrition(
       t,
     );
   const changing = edit.test(t) && !/(вес|кг|измерен|замер)/.test(t);
+  const favorite = t.match(
+    /^(запомни блюдо|повтори блюдо) ([а-яa-z0-9 -]{1,48})$/,
+  );
   const definition = /^(?:рецепт|продукт) /.test(t);
   if (t === "/food") return help;
   if (
+    !favorite &&
+    t !== "подтверждаю цель" &&
     !pending &&
     !fact &&
     !summary &&
@@ -94,6 +99,46 @@ export async function nutrition(
     ? new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10)
     : today;
   const lines = (m) => m.items.map((i) => label(i, p)).join("\n");
+  if (t === "подтверждаю цель") {
+    if (!state.newGoal) return "Нет актуальной новой цели.";
+    p.goal = state.newGoal;
+    await saveProfile();
+    return finish("Цель КБЖУ обновлена.");
+  }
+  if (favorite) {
+    const [, op, name] = favorite;
+    p.favorites ??= [];
+    if (op === "запомни блюдо") {
+      const [last] = await query(
+        "SELECT meal FROM fit3.food_meal WHERE bot=$1 AND owner=$2 AND day=$3 AND NOT deleted ORDER BY mid DESC LIMIT 1",
+        [today],
+      );
+      if (!last) return "Сегодня нет блюд.";
+      p.favorites = p.favorites.filter((x) => x.name !== name);
+      p.favorites.push({ name, items: last.meal.items });
+      await saveProfile();
+      return "Запомнил " + name + "\n" + lines(last.meal);
+    }
+    const saved = p.favorites.find((x) => x.name === name);
+    if (!saved) return "Блюдо не найдено.";
+    if (pending) return "Сначала заверши уточнение блюда.";
+    const m = Meal.parse({
+      id: String(mid),
+      owner: String(owner),
+      at: at.toISOString(),
+      version: 1,
+      kind: "eaten",
+      items: saved.items,
+    });
+    await query("INSERT INTO fit3.food_meal VALUES ($1,$2,$3,$4,$5,false)", [
+      mid,
+      today,
+      m,
+    ]);
+    return finish(
+      "Записано · " + name + "\n" + lines(m) + "\n" + totals([m], p),
+    );
+  }
   if (t === "покажи цель кбжу")
     return p.goal
       ? "Цель · ккал / Б / Ж / У · " + keys.map((k) => p.goal[k]).join(" / ")
@@ -104,10 +149,12 @@ export async function nutrition(
         .map(
           (x) =>
             x.name +
+            " v" +
+            x.version +
             " · " +
             qty(x.basis) +
             " · " +
-            keys.map((k) => x.macros[k]).join("/") +
+            keys.map((k) => x.macros[k] ?? "?").join("/") +
             " · " +
             x.source,
         )
@@ -129,6 +176,11 @@ export async function nutrition(
         .replace(/ккал|граммов|[бжу] |г(?![а-я])/g, " "),
     );
     if (/-\s*\d/.test(t) || !valid(a) || !a[0]) return help;
+    if (p.goal)
+      return set(
+        "Новая цель КБЖУ " + a.join(" / ") + ". Напиши «подтверждаю цель».",
+        { newGoal: macros(a) },
+      );
     p.goal = macros(a);
     await saveProfile();
     return "Дневная цель КБЖУ сохранена · " + a.join(" / ");

@@ -84,4 +84,23 @@ export async function extended(t, send, restart) {
       await say(v, /согласие/);
     },
   );
+  await t.test(
+    "06: verified references, favorite snapshot and goal confirmation",
+    async () => {
+      await say("Съел 100 г сухой гречки", /ккал 313/);
+      await say("Съел 100 г гречки на воде", /ккал 90/);
+      await say("Съел 100 г отварной трески", /У \?/);
+      await say("Съел 100 г кефира 1%", /ккал 40/);
+      await say("Съел 100 г апельсина и 100 г моркови", /ккал 78/);
+      await say("Запомни блюдо полдник", /Запомнил/);
+      await restart();
+      const s = await say("Повтори блюдо полдник", /ккал 78/);
+      await send(id, "Повтори блюдо полдник");
+      await say("Цель КБЖУ 2100 100 80 245", /подтверждаю цель/);
+      await say("Цель КБЖУ?", /2200/);
+      await say("Подтверждаю цель", /обновлена/);
+      await say("Цель КБЖУ?", /2100/);
+      await deliver(6, s);
+    },
+  );
 }

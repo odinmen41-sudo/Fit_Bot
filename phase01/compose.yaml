@@ -31,6 +31,9 @@ services:
       STAGING_BOT_ID: ${STAGING_BOT_ID:?missing bot id}
       OWNER_ID: ${OWNER_ID:?missing owner id}
       OWNER_NAME: ${OWNER_NAME:-}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_FREE_CONFIRMED: ${GROQ_FREE_CONFIRMED:-0}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:?missing model}
       TZ_NAME: ${TZ_NAME:-Europe/Moscow}

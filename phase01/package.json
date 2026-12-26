@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "start": "node main.mjs",
-    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs ops/credentials.test.mjs future/contracts.test.mjs"
+    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs ops/credentials.test.mjs future/contracts.test.mjs groq.test.mjs ops/openai-only.test.mjs",
+    "test:groq": "node ops/groq-smoke.mjs",
+    "test:groq-flow": "node ops/groq-flow.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",

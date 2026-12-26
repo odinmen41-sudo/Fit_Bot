@@ -4,23 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const cases = [
-  ["факт", "С утра на весах было 83,2 кг", "weight"],
-  ["вчера", "Вчера весил 83.7 кг", "weight"],
-  ["опечатка", "Взвесилса, получилось 84,1 кг", "weight"],
-  ["уточнение", "82,6", "weight", { waiting: true }],
-  ["правка", "Я перепутал, исправь на 82,9 кг", "correct", { hasFocus: true }],
-  ["история", "Покажи все замеры веса", "history"],
-  ["последнее значение", "Напомни, сколько я весил в последний раз?", "latest"],
-  ["неделя", "Как изменился вес за семь дней?", "week"],
-  ["смена периода", "А за месяц?", "month", { metric: "динамика" }],
-  ["среднее", "Средний вес за неделю?", "average"],
-  ["неполный ввод", "Хочу записать вес", "ask"],
-  ["цель", "Моя цель — 72 кг", "unknown"],
-  ["чужой вес", "Мой знакомый весит 75 кг", "unknown"],
-  ["неоднозначность", "То ли 80, то ли 81 кг, не уверен", "unknown"],
-  ["смена темы", "Сегодня жим лёжа 90 кг", "unknown", { waiting: true }],
-];
+import { cases } from "./ai-cases.mjs";
 const outputLimit = 256;
 const budgetMicros = 250000;
 const maxInput = 4096;

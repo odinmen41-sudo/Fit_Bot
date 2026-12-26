@@ -1,3 +1,4 @@
+import { groqKey } from "../groq.mjs";
 import fs from "node:fs";
 import { parseEnv } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
@@ -47,6 +48,7 @@ function validate(c) {
   } catch {
     fail("Проверьте TZ_NAME");
   }
+  if (c.AI_PROVIDER === "groq" && Number(c.AI_DAILY_CALLS)) groqKey(c);
   if (!/^[a-f0-9]{64}$/.test(c.POSTGRES_PASSWORD))
     fail("Проверьте POSTGRES_PASSWORD в .env (64 символа hex).");
   if (
@@ -54,7 +56,7 @@ function validate(c) {
     c.STAGING_BOT_TOKEN.split(":")[0] !== c.STAGING_BOT_ID ||
     !/^[1-9]\d*$/.test(c.OWNER_ID) ||
     !Number.isSafeInteger(Number(c.OWNER_ID)) ||
-    ((Number(c.AI_DAILY_CALLS) > 0 || c.OPENAI_API_KEY) &&
+    ((Number(c.AI_DAILY_CALLS) > 0 && c.AI_PROVIDER !== "groq" || c.OPENAI_API_KEY) &&
       !/^sk-[\w-]{12,}$/.test(c.OPENAI_API_KEY)) ||
     !c.OPENAI_MODEL
   )

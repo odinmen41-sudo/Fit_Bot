@@ -1,3 +1,4 @@
+import { groqClassifier, groqModel } from "./groq.mjs";
 import pg from "pg";
 import OpenAI from "openai";
 import { setTimeout as delay } from "node:timers/promises";
@@ -28,9 +29,12 @@ async function main() {
   const tz = env.TZ_NAME || "Europe/Moscow";
   new Intl.DateTimeFormat("ru", { timeZone: tz });
   const calls = number("AI_DAILY_CALLS", 0, 0, 5000);
-  if (calls && !env.OPENAI_API_KEY) throw Error("Missing OPENAI_API_KEY");
+  const provider = env.AI_PROVIDER ?? "openai";
+  if (!["openai", "groq"].includes(provider)) throw Error("Invalid AI_PROVIDER");
+  const groq = provider === "groq";
+  if (calls && !groq && !env.OPENAI_API_KEY) throw Error("Missing OPENAI_API_KEY");
   const client =
-    calls &&
+    calls && !groq &&
     new OpenAI({
       apiKey: env.OPENAI_API_KEY,
       baseURL: "https://api.openai.com/v1",
@@ -50,6 +54,9 @@ async function main() {
     ? async () => {
         throw Error("AI disabled");
       }
+    : groq
+    ? groqClassifier(env, budget(pool, bot, groqModel, Math.min(100, calls)),
+        number("AI_TIMEOUT_MS", 10000, 500, 60000))
     : classifier(
         client,
         env.OPENAI_MODEL,

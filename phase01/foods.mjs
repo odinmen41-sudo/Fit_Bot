@@ -1,3 +1,4 @@
+import usda from "./usda.mjs";
 import { additions, matchVariant } from "./catalog.mjs";
 import { candidate, Product, summarize } from "./future/contracts.mjs";
 export const keys = ["kcal", "protein", "fat", "carbs"];
@@ -74,7 +75,40 @@ const catalog = [
     macros: macros(values),
   }),
 );
-catalog.push(...additions);
+catalog.push(
+  ...additions,
+  ...usda.map(([id, name, description, ...values]) =>
+    Product.parse({
+      id: "usda-" + id,
+      name,
+      version: 1,
+      source: "https://fdc.nal.usda.gov/food-details/" + id + "/nutrients",
+      preparation: /сух/.test(name)
+        ? "dry"
+        : /варен/.test(name)
+          ? "cooked_water"
+          : "other",
+      basis: { value: 100, unit: "g" },
+      fatPercent: /milkfat/.test(description)
+        ? Number(name.match(/(\d+)%/)[1])
+        : null,
+      macros: macros(values),
+    }),
+  ),
+);
+const aliases = new Map([
+  ["яичного белка", "яичный белок сырой"],
+  ["сырого яичного белка", "яичный белок сырой"],
+  ["яичный белок", "яичный белок сырой"],
+  ["сывороточного протеина", "сывороточный протеин"],
+  ["вареной киноа", "киноа вареная"],
+  ["сухой киноа", "киноа сухая"],
+  ["вареного булгура", "булгур вареный"],
+  ["запеченной грудки индейки без кожи", "грудка индейки запеченная без кожи"],
+  ["груши", "груша"],
+  ["клубники", "клубника"],
+  ["малины", "малина"],
+]);
 export const products = (p) => [...catalog, ...p.products];
 export const qty = (q) =>
   q
@@ -99,7 +133,10 @@ export function identify(raw, id, p, references = catalog) {
       (x) => /[бвгджзклмнпрстфхцчшщ]$/.test(x.name) && name === x.name + "а",
     );
   const custom = p.products.findLast((x) => x.name === name);
-  const variant = matchVariant(name, references);
+  const variant =
+    references.find(
+      (x) => x.id.startsWith("usda-") && x.name === (aliases.get(name) ?? name),
+    ) ?? matchVariant(name, references);
   if (recipe) i.recipe = ref(recipe);
   else if (custom) i.product = ref(custom);
   else if (variant) {

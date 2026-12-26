@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node main.mjs",
-    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs ops/credentials.test.mjs future/contracts.test.mjs groq.test.mjs ops/openai-only.test.mjs acceptance.test.mjs",
+    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs ops/credentials.test.mjs future/contracts.test.mjs groq.test.mjs ops/openai-only.test.mjs acceptance.test.mjs coach.test.mjs",
     "test:groq": "node ops/groq-smoke.mjs",
     "test:groq-flow": "node ops/groq-flow.mjs"
   },

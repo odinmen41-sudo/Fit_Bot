@@ -36,6 +36,7 @@ export async function nutrition(
   references,
 ) {
   let t = normalize(body)
+    .replace(/^по этикетке[: ]+/, "продукт ")
     .replace(/^мой рецепт /, "рецепт ")
     .replace(
       /^на (завтрак|обед|ужин) (?:я )?(съел[аи]?|выпил[аи]?|поел[аи]?) /,
@@ -45,6 +46,9 @@ export async function nutrition(
       /^(?:поправь|исправь|поменяй) (.+?),? (?:было|там было|на самом деле) (\d.*)$/,
       "исправь $1 на $2",
     );
+  const lookup = t.match(
+    /^(?:\/foods|найди продукт|справочник продуктов)(?: (.+))?$/,
+  );
   const pending = state.food;
   if (pending && /^(молоке|воде)$/.test(t)) t = "на " + t;
   if (
@@ -91,7 +95,7 @@ export async function nutrition(
     !summary &&
     !definition &&
     !changing &&
-    t !== "/foods" &&
+    !lookup &&
     !/^(?:цель |моя цель )\d+ ккал/.test(t)
   )
     return;
@@ -152,27 +156,44 @@ export async function nutrition(
     return p.goal
       ? "Цель · ккал / Б / Ж / У · " + keys.map((k) => p.goal[k]).join(" / ")
       : "Цель пока не задана.";
-  if (t === "/foods")
+  if (lookup) {
+    const [, filter = "", num = "1"] =
+      lookup[1]?.match(/^(.*?)(?: ?(\d+))?$/) || [];
+    const page = Math.max(1, Number(num));
+    const list = [...products(p), ...p.recipes].filter((x) =>
+      x.name.replaceAll("ё", "е").includes(filter),
+    );
+    const part = list.slice((page - 1) * 12, page * 12);
+    if (!part.length)
+      return "Ничего не найдено. Добавь по упаковке, например «По этикетке сок: 100 мл; 45 0 0 11».";
     return (
-      products(p)
+      "Ккал / Б / Ж / У · справочные оценки · " +
+      page +
+      "/" +
+      Math.ceil(list.length / 12) +
+      "\n" +
+      part
         .map(
           (x) =>
             x.name +
             " v" +
             x.version +
             " · " +
-            qty(x.basis) +
-            " · " +
-            keys.map((k) => x.macros[k] ?? "?").join("/") +
-            " · " +
-            x.source,
+            (x.basis
+              ? qty(x.basis) +
+                " · " +
+                keys.map((k) => x.macros[k] ?? "?").join("/") +
+                " · " +
+                x.source
+              : "выход " + qty(x.yield)),
         )
         .join("\n") +
-      "\n" +
-      p.recipes
-        .map((r) => r.name + " v" + r.version + " · выход " + qty(r.yield))
-        .join("\n")
+      (list.length > page * 12
+        ? "\nДальше — /foods " + (filter ? filter + " " : "") + (page + 1)
+        : "") +
+      "\nПоиск — «Найди продукт киноа»."
     );
+  }
   if (
     /^(?:моя )?(?:цель|цели|установи цель|задай цель) (?:кбжу|\d+ ккал)/.test(
       t,

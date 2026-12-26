@@ -1,3 +1,4 @@
+import { personal } from "./coach.mjs";
 import { overview } from "./analytics.mjs";
 import { recovery } from "./recovery.mjs";
 import { training } from "./training.mjs";
@@ -707,6 +708,8 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
       ...(state.ask || state.edit || state.pending ? state : {}),
       ...(metric ? { metric } : {}),
     });
+  const chat = await personal({ query, today, tz, at, state, set }, body, ai);
+  if (chat !== undefined) return chat;
   const overviewReply = await overview({ query, today, tz, at }, body, ai);
   if (overviewReply) return overviewReply;
   const wellness = await recovery({ query, set, today, mid }, body);

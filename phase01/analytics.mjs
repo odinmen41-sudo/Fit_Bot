@@ -1,6 +1,10 @@
 import { totals } from "./foods.mjs";
 import { metrics } from "./training-metrics.mjs";
-export async function overview({ query, today, tz, at }, body, ai) {
+export async function overview(
+  { query, today, tz, at, intervalDays },
+  body,
+  ai,
+) {
   const t = body.trim().toLowerCase().replaceAll("ё", "е");
   if (/^когда .*тренировал[а]? ноги/.test(t)) {
     const [last] = await query(
@@ -16,7 +20,8 @@ export async function overview({ query, today, tz, at }, body, ai) {
     )
   )
     return;
-  const days = /месяц|30 дн/.test(t) ? 30 : /недел|7 дн/.test(t) ? 7 : 1;
+  const days =
+    intervalDays ?? (/месяц|30 дн/.test(t) ? 30 : /недел|7 дн/.test(t) ? 7 : 1);
   const start = new Date(Date.parse(today) - (days - 1) * 86400000)
     .toISOString()
     .slice(0, 10);

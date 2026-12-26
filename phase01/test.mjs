@@ -112,7 +112,7 @@ test("phase01 PostgreSQL", async (t) => {
     assert.equal(
       (await db.query("SELECT count(*)::int AS n FROM fit3.migrations")).rows[0]
         .n,
-      8,
+      9,
     );
   });
   const count = async () =>

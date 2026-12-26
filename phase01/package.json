@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node main.mjs",
-    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs future/contracts.test.mjs"
+    "test": "node legacy.mjs && node --test contracts.test.mjs test.mjs ops/credentials.test.mjs future/contracts.test.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",

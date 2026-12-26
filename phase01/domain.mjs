@@ -29,7 +29,27 @@ const normalize = (text) =>
       /севодня|сегодняшний день|сегоня|седня|сегодняшний вес/g,
       "сегодня",
     )
-    .replace(/вчира|вчра/g, "вчера")
+    .replace(/вчира|вчра|вчеря/g, "вчера")
+    .replace(/(?:неделю назад|семь дней назад)/g, "7 дней назад")
+    .replace(/две недели назад/g, "14 дней назад")
+    .replace(/два дня назад/g, "2 дня назад")
+    .replace(/три дня назад/g, "3 дня назад")
+    .replace(/исторю|истроию|исторрию/g, "историю")
+    .replace(/динамику|динамку/g, "динамика")
+    .replace(/взвесилса|взвеселся/g, "взвесился")
+    .replace(/^(?:слушай|кстати|ну|пожалуйста|давай)[, ]+/, "")
+    .replace(
+      /^(?:нет[, ]+)?(?:я )?(?:опечатался|перепутал|ошибочка|не так написал|поправка|ошибся)[, :—]+/,
+      "ошибся ",
+    )
+    .replace(/^(?:поправь|исправь) (?:его|это|её|ее) на /, "ошибся ")
+    .replace(/^(?:глянь|напомни|подскажи)[, ]+/, "")
+    .replace(/^что (?:у нас |там )?по весу/, "какой вес")
+    .replace(
+      /^(?:хочу записать|запишем|отметь|закинь) (?:мой )?вес/,
+      "запиши вес",
+    )
+    .replace(/^я на весах /, "на весах ")
     .replace(/запеши|запешы|запишы/g, "запиши")
     .replace(/(^| )в[эе]сс?(?= |:|$)/g, "$1вес")
     .replace(/килограмм(?:а|ов)?|кило(?![а-я])/g, "кг")
@@ -392,6 +412,23 @@ async function route(ctx, raw, ai) {
     return save(ctx, state.pending);
   }
   if (!t || t.length > 1200) return set("Пришли одну короткую фразу про вес.");
+  if (/^(?:привет|доброе утро|добрый день|здравствуй|приветик)[!?.]*$/.test(t))
+    return set(
+      "Привет! Могу записать вес или показать, как он менялся. Что хочешь узнать?",
+      { topic: null },
+    );
+  if (/^(?:спасибо|благодарю|понятно|ясно)$/.test(t))
+    return set("Пожалуйста!", { topic: null });
+  if (
+    /^(?:поговорим о другом|смени тему|другая тема|забудь|неважно|проехали)/.test(
+      t,
+    )
+  )
+    return set("Хорошо, незавершённое действие отменено.", { topic: null });
+  if (/\d+[.,]?\d* *(?:или|либо|–|—|-) *\d+/.test(t.replace(calendar, " ")))
+    return set("Какое одно точное значение показали весы?", { topic: null });
+  if (/погод|курс валют|футбол|фильм|новости|какое время/.test(t))
+    return set("Сейчас я веду дневник веса. Запись не меняю.", { topic: null });
   if (block.test(t))
     return set(
       "Вес не записываю. Для замера укажи фактическое показание весов.",
@@ -446,6 +483,27 @@ async function route(ctx, raw, ai) {
       return set("Уточни действие и одно значение веса.");
     return modify(ctx, simplified, dates, value, id);
   }
+  if (
+    state.ask &&
+    !value &&
+    dates.length === 1 &&
+    /^(?:за |лучше за |нет,? за )/.test(t) &&
+    !t.includes("?")
+  )
+    return set("Хорошо, за " + ru(dates[0]) + ". Сколько показали весы?", {
+      ask: true,
+      date: dates[0],
+    });
+  if (
+    state.topic === "weight" &&
+    /^(?:а )?(?:за )?(?:неделю|месяц|\d+ (?:день|дня|дней))\??$/.test(t)
+  ) {
+    const metric = state.metric || "динамика";
+    return keep(
+      await history(ctx, metric + " за " + t.replace(/^(а )?(за )?/, ""), []),
+      metric,
+    );
+  }
   if (dates.length && /^(мой )?вес( за)? *[?]?$/.test(simplified))
     return keep(await history(ctx, t, dates));
   if (
@@ -466,7 +524,16 @@ async function route(ctx, raw, ai) {
     (dates.length && !value && !simplified.replace(/[?]/g, ""))
   ) {
     const request = /^а за неделю|^а за месяц/.test(t) ? "динамика " + t : t;
-    return keep(await history(ctx, request, dates));
+    const metric = /средн/.test(request)
+      ? "средний"
+      : /миним/.test(request)
+        ? "минимум"
+        : /максим/.test(request)
+          ? "максимум"
+          : /истори|список/.test(request)
+            ? "история"
+            : "динамика";
+    return keep(await history(ctx, request, dates), metric);
   }
   if (dates.length > 1) return set("Пришли по одному измерению с датой.");
   if (state.edit && value && /^\d+(?:[.,]\d+)? *(?:кг)?$/.test(simplified)) {
@@ -507,16 +574,45 @@ async function route(ctx, raw, ai) {
       time_known: !!clock,
     };
     if (direct) return save(ctx, pending);
-    if (
-      (/^на весах /.test(t) && !t.includes("сегодня")) ||
-      (await ai(t, { topic: state.topic, waiting: !!state.ask })) === "weight"
-    ) {
+    const decision =
+      /^на весах /.test(t) && !t.includes("сегодня")
+        ? "weight"
+        : await ai(t, {
+            topic: state.topic,
+            waiting: !!state.ask,
+            metric: state.metric,
+            hasFocus: !!state.focus,
+          });
+    if (decision === "correct" && state.focus && !dates.length)
+      return modify(ctx, "ошибся", [], value, state.focus);
+    if (decision === "weight") {
       return set("Записать вес тела за " + label(pending) + "? Да или нет?", {
         pending,
       });
     }
   } else if (!/\d/.test(simplified)) {
-    const intent = await ai(t, { topic: state.topic, waiting: !!state.ask });
+    const intent = await ai(t, {
+      topic: state.topic,
+      waiting: !!state.ask,
+      metric: state.metric,
+      hasFocus: !!state.focus,
+    });
+    if (intent === "ask")
+      return set("Сколько показали весы?", {
+        ask: true,
+        date: dates[0] || today,
+      });
+    if (intent === "month" || intent === "average") {
+      const metric = intent === "month" ? "динамика" : "средний";
+      return keep(
+        await history(
+          ctx,
+          metric + " " + (intent === "month" ? "за месяц" : t),
+          dates,
+        ),
+        metric,
+      );
+    }
     if (["latest", "history", "week"].includes(intent))
       return keep(
         await history(
@@ -526,6 +622,7 @@ async function route(ctx, raw, ai) {
           ],
           dates,
         ),
+        intent === "history" ? "история" : "динамика",
       );
   }
   return set("Не смог точно определить запрос. " + help, { topic: null });
@@ -590,14 +687,19 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
     ]);
     return reply;
   };
-  const keep = (reply) =>
-    set(reply, state.ask || state.edit || state.pending ? state : {});
+  const keep = (reply, metric) =>
+    set(reply, {
+      ...(state.ask || state.edit || state.pending ? state : {}),
+      ...(metric ? { metric } : {}),
+    });
   let offline = false;
   const safeAI = async (...args) => {
     try {
       return await ai(...args);
     } catch {
       offline = true;
+      if (/^на весах сегодня \d{2,3}([.,]\d{1,3})?( кг)?$/.test(args[0]))
+        return "weight";
       return "unknown";
     }
   };
@@ -606,5 +708,7 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
     body,
     safeAI,
   );
-  return offline ? "AI недоступен. " + help : reply;
+  return offline
+    ? "AI недоступен. " + (reply.includes("Да или нет?") ? reply : help)
+    : reply;
 }

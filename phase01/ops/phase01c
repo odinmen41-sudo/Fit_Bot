@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+set +x
+umask 077
+cd "$(dirname "$0")/.."
+[[ -t 0 ]] || { echo "Открой файл в Терминале."; exit 1; }
+if node ops/credentials.mjs check; then :; else
+  [[ $? == 2 ]] || exit 1
+  echo "В @BotFather перевыпусти токен только @pavel_ai_fitness_staging_bot."
+  read -rsp 'Новый токен STAGING (ввод скрыт): ' token
+  echo
+  printf '%s\n' "$token" | node ops/credentials.mjs rotate
+  unset token
+fi
+./ops/fit restart
+if node ops/credentials.mjs model; then :; else
+  [[ $? == 2 ]] || exit 1
+  read -rsp 'Ключ OpenAI для проверки каталога, Enter — пропустить: ' key
+  echo
+  if [[ -n "$key" ]]; then
+    printf '%s\n' "$key" | node ops/credentials.mjs key
+  fi
+  unset key
+fi

@@ -1,4 +1,5 @@
 import { groqClassifier, groqModel } from "./groq.mjs";
+import { existsSync, unlinkSync } from "node:fs";
 import pg from "pg";
 import OpenAI from "openai";
 import { setTimeout as delay } from "node:timers/promises";
@@ -78,6 +79,17 @@ async function main() {
       await connect(db, bot);
       const poll = worker(db, bot, owner, tg, ai, tz);
       console.log("Polling active");
+      const probe = ".fit-local/check-groq-once";
+      if (groq && calls && me.username === "pavel_ai_fitness_staging_bot" && existsSync(probe)) {
+        unlinkSync(probe);
+        try {
+          const intent = await ai("Покажи все замеры веса");
+          if (intent !== "history") throw Error("Unexpected intent");
+          await tg("sendMessage", { chat_id: owner, text:
+            "STAGING · Проверка Groq. Запрос «Покажи все замеры веса» распознан как история веса. Данные не изменены." });
+          console.log("Groq probe delivered");
+        } catch { console.warn("Groq probe failed"); }
+      }
       while (!disconnected) {
         try {
           offset = await poll(offset);

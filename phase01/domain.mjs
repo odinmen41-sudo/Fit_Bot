@@ -1,3 +1,4 @@
+import { training } from "./training.mjs";
 import { nutrition } from "./nutrition.mjs";
 const months =
   "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(
@@ -14,7 +15,7 @@ const iso = (d) => d.toISOString().slice(0, 10);
 const shift = (date, days) => iso(new Date(Date.parse(date) + days * 86400000));
 const ru = (date) => date.split("-").reverse().join(".");
 const help =
-  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel. Дневник питания — /food.";
+  "Для записи напиши «Сегодня 82,5 кг». Спроси «Какой мой вес?» или «История за неделю». Для исправления — «Исправь последний вес на 82,3». «Список записей» покажет номера. Для отмены — /cancel. Дневник питания — /food. Тренировки — /training.";
 const invalidDate =
   "Уточни дату измерения. Например, «Вес за 15 октября 2025 — 82,5 кг». Будущие даты записывать нельзя.";
 const stale = "Запись уже изменилась. Уточни действие заново.";
@@ -703,6 +704,12 @@ export async function answer(db, row, ai, tz = "Europe/Moscow") {
       ...(state.ask || state.edit || state.pending ? state : {}),
       ...(metric ? { metric } : {}),
     });
+  const workout = await training(
+    { query, set, state, today, at, mid },
+    body,
+    ai,
+  );
+  if (workout !== undefined) return workout;
   let foodText = body;
   // Resolve indirect food questions before the weight router sees "последние".
   if (

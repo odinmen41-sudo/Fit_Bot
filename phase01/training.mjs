@@ -37,7 +37,45 @@ const stale =
 const sessionQuery =
   "SELECT mid,local_day::text AS date,finished,journal FROM fit3.training_session WHERE bot=$1 AND owner=$2 ";
 export async function training({ query, set, state, today, at, mid }, raw, ai) {
-  let t = clean(raw);
+  let t = clean(raw).replace(/^эллипс, /, "эллипс ");
+  const plan = t.match(/^программа ([^:]{1,60}?)(?: v(\d+)|: (.+))?$/);
+  if (plan?.[3])
+    return set(
+      "План «" +
+        plan[1] +
+        "»: " +
+        plan[3] +
+        ". Подтверди фразой «Подтверждаю программу».",
+      { program: { name: plan[1], plan: plan[3] } },
+    );
+  if (t === "подтверждаю программу") {
+    if (!state.program) return "Нет актуального проекта программы.";
+    const { name, plan } = state.program;
+    const [saved] = await query(
+      "INSERT INTO fit3.program SELECT $1,$2,$3,coalesce(max(version),0)+1,$4 FROM fit3.program WHERE bot=$1 AND owner=$2 AND name=$3 RETURNING version",
+      [name, plan],
+    );
+    return set(
+      "Программа " +
+        name +
+        " v" +
+        saved.version +
+        " сохранена. Подходы не добавлены.",
+    );
+  }
+  if (plan) {
+    const [r] = await query(
+      "SELECT * FROM fit3.program WHERE bot=$1 AND owner=$2 AND name=$3 AND ($4::int IS NULL OR version=$4) ORDER BY version DESC LIMIT 1",
+      [plan[1], plan[2] || null],
+    );
+    return r
+      ? "План " + r.name + " v" + r.version + " · " + r.plan
+      : "Программа не найдена.";
+  }
+  const short =
+    state.topic === "training" &&
+    t.match(/^исправь последний на (\d+(?:\.\d+)?)(?: кг)?$/);
+
   const archive = t.match(/^тренировка #(\d{1,15})(?:[: ,]+(.+))?$/);
   if (archive) {
     t = archive[2] || "";
@@ -93,7 +131,16 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
     /трениров|подход|размин|^рабоч|гантел|противовес|кардио|^бег |^ходьба |^велосипед |^дорожка |^эллипс |^велотренажер |^упражнение|^rpe|^rir|^самочувствие|^комментарий|^заметка/.test(
       t,
     );
-  if (!archive && !trainingWord && !move && !shorthand && !best) return;
+  if (
+    !short &&
+    !/^(?:суперсет|конец суперсета|отдых)/.test(t) &&
+    !archive &&
+    !trainingWord &&
+    !move &&
+    !shorthand &&
+    !best
+  )
+    return;
   if (
     /^(?:план|хочу|завтра|буду|собираюсь|надо|если|не |думаю)|(?:не делал|не сделал|запланир|по плану|планирую|завтра|на следующ|будет|пропустил)/.test(
       t,
@@ -123,7 +170,9 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
   const reply = (s) => set(s, { topic: "training" });
   if (!current && (compare || history || best) && !start && !finish) {
     const rows = await query(sessionQuery + " ORDER BY started DESC,mid DESC");
+    const region = t.match(/тренировк[а-я]+ (груди|ног|спины|плеч|рук)$/)?.[1];
     const matching = rows
+      .filter((r) => !region || r.journal.title === region)
       .map((r) => ({
         ...r,
         journal: {
@@ -224,6 +273,23 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
     j.notes.push(raw.trim());
     return save("Сохранено · " + raw.trim());
   }
+  if (/^суперсет(?: |$)/.test(t) || t === "конец суперсета") {
+    j.group =
+      t === "конец суперсета" ? null : t.slice(9).trim() || String(j.seq + 1);
+    return save(j.group ? "Суперсет " + j.group : "Суперсет закрыт");
+  }
+  const prev = j.entries.findLast((e) => e.kind === "set");
+  if (short) {
+    if (!prev?.kg || !(+short[1] > 0 && +short[1] <= 2000))
+      return reply("Уточни нагрузку.");
+    prev.kg = +short[1];
+    return save("Исправлено · " + describe(prev) + " · " + metrics(j.entries));
+  }
+  const rest = t.match(/^отдых (\d+) (секунд[ыау]?|с|минут[ыау]?|мин)$/);
+  if (rest && prev && +rest[1] > 0) {
+    prev.rest = +rest[1] * (rest[2].startsWith("м") ? 60 : 1);
+    return save(describe(prev));
+  }
   const edit = /^(исправь|измени|поменяй|удали|убери) /.test(t);
   const change = edit && /подход|кардио/.test(t);
   if (edit && !change) return;
@@ -311,6 +377,7 @@ export async function training({ query, set, state, today, at, mid }, raw, ai) {
   for (const e of rows)
     j.entries.push({
       ...e,
+      group: e.kind === "set" ? j.group : null,
       id: ++j.seq,
       source: String(mid),
       at: at.toISOString(),

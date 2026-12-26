@@ -6,6 +6,7 @@ const exercises = [
   ["становая тяга", /станов(?:ая|ую|ой) тяг[ауи]|станова[яу]|становую/],
   ["присед", /присед(?:ания|аний|а|ы)?(?: со штангой)?/],
   ["подтягивания", /подтягивани[яй]|подтянулся/],
+  ["брусья", /брусья|брусьях/],
   ["отжимания", /отжимани[яй]|отжался/],
   ["тяга верхнего блока", /тяг[ауи] верхнего блока/],
   ["тяга в наклоне", /тяг[ауи] (?:штанги )?в наклоне/],
@@ -82,7 +83,7 @@ export function strength(input, name, prior) {
   const body =
     own ||
     (!assist &&
-      /^(подтягивания|отжимания)$/.test(name) &&
+      /^(подтягивания|отжимания|брусья)$/.test(name) &&
       !t.includes("кг") &&
       !/ на /.test(t));
   if (many && body && /^по \d+$/.test(t)) t = t.slice(3);
@@ -125,7 +126,8 @@ export function strength(input, name, prior) {
   )
     return;
   if (kg === undefined && !body) return;
-  if (/^(подтягивания|отжимания)$/.test(name) && !assist && !body) return;
+  if (/^(подтягивания|отжимания|брусья)$/.test(name) && !assist && !body)
+    return;
   const mode = body
     ? "body"
     : assist
@@ -193,6 +195,8 @@ export function describe(e) {
     " × " +
     e.reps +
     stats +
+    (e.group ? " · суперсет " + e.group : "") +
+    (e.rest ? " · отдых " + e.rest + " с" : "") +
     (e.note ? " · " + e.note : "")
   );
 }

@@ -93,7 +93,11 @@ export function identify(raw, id, p, references = catalog) {
     .replace(/^(\d+) (?=яйц|яиц|помидор)/, "")
     .replace(/\d+(?:\.\d+)?\s*(граммов|грамма|грамм|мл|г|шт)(?![а-я])/gu, "")
     .trim();
-  const recipe = p.recipes.findLast((x) => x.name === name);
+  const recipe =
+    p.recipes.findLast((x) => x.name === name) ??
+    p.recipes.findLast(
+      (x) => /[бвгджзклмнпрстфхцчшщ]$/.test(x.name) && name === x.name + "а",
+    );
   const custom = p.products.findLast((x) => x.name === name);
   const variant = matchVariant(name, references);
   if (recipe) i.recipe = ref(recipe);

@@ -1,3 +1,4 @@
+import { initGuide } from "./acceptance.mjs";
 import { speechClient, whisper } from "./speech.mjs";
 import { groqClassifier, groqModel } from "./groq.mjs";
 import { existsSync, unlinkSync } from "node:fs";
@@ -28,7 +29,8 @@ async function main() {
   }
   const owner = number("OWNER_ID", 0, 1, Number.MAX_SAFE_INTEGER);
   const bot = number("STAGING_BOT_ID", 0, 1, Number.MAX_SAFE_INTEGER);
-  const tz = env.TZ_NAME || "Europe/Moscow";
+  const guide = env.FIT_UAT === "1";
+  const tz = guide ? "UTC" : env.TZ_NAME || "Europe/Moscow";
   new Intl.DateTimeFormat("ru", { timeZone: tz });
   const calls = number("AI_DAILY_CALLS", 0, 0, 5000);
   const provider = env.AI_PROVIDER ?? "openai";
@@ -83,7 +85,15 @@ async function main() {
       const me = await tg("getMe");
       if (me.id !== bot || (await tg("getWebhookInfo")).url)
         throw Error("Wrong bot or active webhook");
+      if (
+        guide &&
+        (me.username !== "pavel_ai_fitness_staging_bot" ||
+          !groq ||
+          !/^\/fit_uat_[0-9]+$/.test(new URL(env.DATABASE_URL).pathname))
+      )
+        throw Error("Wrong bot or UAT database");
       await connect(db, bot);
+      if (guide) await initGuide(db);
       const poll = worker(
         db,
         bot,
@@ -98,6 +108,7 @@ async function main() {
               budget(pool, bot, whisper, Math.min(30, calls)),
             )
           : undefined,
+        guide,
       );
       console.log("Polling active");
       const probe = ".fit-local/check-groq-once";

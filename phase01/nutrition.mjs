@@ -35,7 +35,16 @@ export async function nutrition(
   body,
   references,
 ) {
-  let t = normalize(body);
+  let t = normalize(body)
+    .replace(/^мой рецепт /, "рецепт ")
+    .replace(
+      /^на (завтрак|обед|ужин) (?:я )?(съел[аи]?|выпил[аи]?|поел[аи]?) /,
+      "$2 ",
+    )
+    .replace(
+      /^(?:поправь|исправь|поменяй) (.+?),? (?:было|там было|на самом деле) (\d.*)$/,
+      "исправь $1 на $2",
+    );
   const pending = state.food;
   if (pending && /^(молоке|воде)$/.test(t)) t = "на " + t;
   if (

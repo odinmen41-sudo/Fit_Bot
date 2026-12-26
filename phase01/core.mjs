@@ -1,3 +1,4 @@
+import { checkStep } from "./acceptance.mjs";
 import { speech } from "./speech.mjs";
 import { migrate } from "./migrations.mjs";
 import { answer } from "./domain.mjs";
@@ -10,9 +11,20 @@ export async function connect(db, bot) {
   await migrate(db);
 }
 
-async function prepare(db, row, ai, tz, transcribe) {
+async function prepare(db, row, ai, tz, transcribe, guide) {
   await db.query("BEGIN");
   try {
+    if (guide) await db.query("SAVEPOINT before_case");
+    // A Telegram text selection can include one or both outer quotes.
+    const normalized =
+      row.body.length > 1000
+        ? row.body
+        : row.body
+            .trim()
+            .replace(/^[«“"]+|[»”"]+$/gu, "")
+            .trim();
+    const original = row;
+    row = { ...row, body: normalized };
     let payload;
     const spoken = await speech(
       db,
@@ -42,6 +54,7 @@ async function prepare(db, row, ai, tz, transcribe) {
     ) {
       payload.reply = process.env.OWNER_NAME + ", привет! " + payload.reply;
     }
+    if (guide) await checkStep(db, row, payload);
     if (payload.reply.length > 4000)
       payload.reply = payload.reply.slice(0, 3900) + "\n… Уточни период.";
     await db.query(
@@ -49,7 +62,7 @@ async function prepare(db, row, ai, tz, transcribe) {
       [row.bot, row.uid, payload.reply, payload.photo],
     );
     await db.query("COMMIT");
-    Object.assign(row, payload);
+    Object.assign(original, payload);
   } catch (e) {
     await db.query("ROLLBACK");
     throw e;
@@ -64,6 +77,7 @@ export function worker(
   ai,
   tz = "Europe/Moscow",
   transcribe,
+  guide = false,
 ) {
   async function drain() {
     let error;
@@ -74,7 +88,7 @@ export function worker(
     );
     for (const row of queue.rows) {
       try {
-        if (!row.reply) await prepare(db, row, ai, tz, transcribe);
+        if (!row.reply) await prepare(db, row, ai, tz, transcribe, guide);
         else if (row.reply.endsWith("Да или нет?")) {
           const active = await db.query(
             "SELECT 1 FROM fit3.dialog WHERE bot=$1 AND owner=$2 AND state->>'promptMid'=$3",

@@ -28,7 +28,12 @@ const url = (n = port, admin = false) =>
     : "fitapp:" + cfg().POSTGRES_PASSWORD) +
   "@127.0.0.1:" +
   n +
-  "/postgres";
+  (!admin && exists(root + "/uat-db") ? "/" + uatDB() : "/postgres");
+function uatDB() {
+  const name = read(root + "/uat-db").trim();
+  if (!/^fit_uat_[0-9]+$/.test(name)) fail("Invalid UAT database");
+  return name;
+}
 const fail = (message) => {
   throw new Error(message, { cause: "operator" });
 };
@@ -56,7 +61,8 @@ function validate(c) {
     c.STAGING_BOT_TOKEN.split(":")[0] !== c.STAGING_BOT_ID ||
     !/^[1-9]\d*$/.test(c.OWNER_ID) ||
     !Number.isSafeInteger(Number(c.OWNER_ID)) ||
-    ((Number(c.AI_DAILY_CALLS) > 0 && c.AI_PROVIDER !== "groq" || c.OPENAI_API_KEY) &&
+    (((Number(c.AI_DAILY_CALLS) > 0 && c.AI_PROVIDER !== "groq") ||
+      c.OPENAI_API_KEY) &&
       !/^sk-[\w-]{12,}$/.test(c.OPENAI_API_KEY)) ||
     !c.OPENAI_MODEL
   )
@@ -182,6 +188,7 @@ async function supervise() {
         await database();
         if (quitting) break;
         const env = { ...cleanEnv, ...cfg(), DATABASE_URL: url() };
+        if (exists(root + "/uat-db")) env.FIT_UAT = "1";
         delete env.POSTGRES_PASSWORD;
         delete env.DB_ADMIN_PASSWORD;
         child = spawn(process.execPath, ["main.mjs"], {

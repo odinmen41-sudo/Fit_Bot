@@ -93,7 +93,11 @@ async function main() {
       )
         throw Error("Wrong bot or UAT database");
       await connect(db, bot);
-      if (guide) await initGuide(db);
+      const quality =
+        guide &&
+        /^\/fit_uat_10[0-9]{13}$/.test(new URL(env.DATABASE_URL).pathname);
+      if (quality) await db.query("SELECT uid FROM fit3.quality LIMIT 0");
+      else if (guide) await initGuide(db);
       const poll = worker(
         db,
         bot,
@@ -108,7 +112,7 @@ async function main() {
               budget(pool, bot, whisper, Math.min(30, calls)),
             )
           : undefined,
-        guide,
+        quality ? "quality" : guide,
       );
       console.log("Polling active");
       const probe = ".fit-local/check-groq-once";

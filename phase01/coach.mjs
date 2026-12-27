@@ -1,4 +1,12 @@
 import {
+  thread,
+  digest,
+  safeAdvice,
+  present,
+  localStep,
+  grounded,
+} from "./continuity.mjs";
+import {
   exercise,
   metrics,
   describe,
@@ -26,13 +34,13 @@ const rounded = (x) => Number(x.toFixed(2));
 const topics = [
   [
     "training",
-    /разминк|тренир|гантел|програм|упражн|(?<!ре)жим|подход|цикл|прогресс|прогрес|нагруз|присед|rpe|rir/,
+    /тяга|тяг[иеу]|силов|разминк|тренир|гантел|програм|упражн|(?<!ре)жим|подход|цикл|прогресс|прогрес|нагруз|присед|rpe|rir/,
   ],
   [
     "food",
-    /пита|рецепт|рацион|белк|белок|билка|протеин|продукт|завтрак|ужин|обед|кбжу|еда|еды|еду/,
+    /калор|протеин|поесть|перекус|меню|жиров|углевод|пита|рецепт|рацион|белк|белок|билка|протеин|продукт|завтрак|ужин|обед|кбжу|еда|еды|еду/,
   ],
-  ["recovery", /восстанов|устал|сон|сна|сплю|стресс/],
+  ["recovery", /восстанов|устал|высп|спал|сон|сна|сплю|стресс/],
   ["weight", /вес(?!т)|масса|похуд/],
 ];
 function memoryAction(t) {
@@ -165,7 +173,8 @@ async function evidence(ctx, topic, t, days, focus, today) {
             " кг, изменение " +
             (w.at(-1).grams - w[0].grams) / 1000 +
             " кг"
-        : "Недостаточно замеров для динамики веса.",
+        : (w.length ? "Вес " + w[0].grams / 1000 + " кг. " : "") +
+            "Недостаточно замеров для динамики веса.",
     );
     const [{ data: p } = { data: { products: [], recipes: [] } }] = await query(
       "SELECT data FROM fit3.food_profile WHERE bot=$1 AND owner=$2",
@@ -239,6 +248,17 @@ async function evidence(ctx, topic, t, days, focus, today) {
           .join(" "),
       )
       .filter((s) => s.length > 10);
+    const sleep = notes
+      .map((r) => r.details.sleepMinutes)
+      .filter(Number.isFinite);
+    if (sleep.length > 1)
+      lines.push(
+        "Средний сон по последним записям (" +
+          sleep.length +
+          "): " +
+          Math.round(sleep.reduce((a, b) => a + b, 0) / sleep.length) +
+          " мин.",
+      );
     lines.push(
       "Восстановление: " +
         (info.slice(0, 4).join("; ") || "недостаточно наблюдений."),
@@ -281,7 +301,19 @@ export async function personal(ctx, body, ai) {
     /^(коуч|\/coach|мне интересно|хочу понять|дай совет|есть вопрос|подскажи,? (?:пожалуйста|как|чем|стоит)|сравни .*недел|расскажи|помоги|объясни|посоветуй|привет|давай обсудим|можешь|подскажи, как|зачем|почему|что такое|как лучше|как мне|как правильно|какие продукты|как я питаюсь на|хватает|достаточно ли|где .*прогрес|сравни две последние тренировки|как прош.+цикл|что можно|как изменился мой жим)/.test(
       t,
     );
+  const risk =
+    /болит|болят|болел|заболел|боль(?!ш)|травм|голодан|голодать|обезбол|лечени|лекарств|диагноз|анаболик|стероид|сбросить .* за |через силу|резко (сброс|похуд)|не есть .*дн/.test(
+      t,
+    );
+  const ask =
+    /^(верн|снова|про |давай|сравни |подскажи|разбери|оцени|обсудим|что посоветуешь|мне бы|хочется|а если|поясни|стоит ли|чем |помнишь|с чего|по поводу|напомни о чем|что думаешь|рассмотрим|есть идея|ну |допустим|предложи|почему|хочу понять|без |попроще|иначе|коротко|в двух словах|для меня|можно ли|как насчет)/.test(
+      t,
+    );
+  const chatLike =
+    ai.generate &&
+    (ask || risk || t.endsWith("?") || (!/[0-9]/.test(t) && t.length > 3));
   if (
+    !chatLike &&
     !action &&
     !confirm &&
     !view &&
@@ -343,18 +375,23 @@ export async function personal(ctx, body, ai) {
       { memory },
     );
   }
-  const prev =
-    !(state.time > old.time) && +at >= old.time && +at - old.time < 3600000
-      ? old
-      : {};
+  const direct = topics.find(([, re]) => re.test(t))?.[0];
+  const { prev, notes, recent } = thread(old, +at, state, t, direct);
+  const conversational =
+    chatLike &&
+    prev.topic &&
+    !/^(да$|нет$|отмен|спасибо|понятно|забудь|оставь|подтверж|покажи|исправ|удал|замени|обнови|запиши|заверш|начин|продолжить тренировку|программа|съел|выпил|спал|вешу|повтори|моя цель|питание за|истори|сводка|тренировка|вес |вес$|кбжу|на молоке|на воде|рецепт |продукт |разрешаю|запрещаю|\/)/.test(
+      t,
+    );
   const linked =
-    follow &&
+    (follow || ask || conversational) &&
     prev.topic &&
     !/^(а |и )?(съел|выпил|запиши|исправь|удали|вешу|вес \d|еще \d)/.test(t);
   if (
-    !explicit &&
-    !linked &&
-    /^(как прошла (моя )?неделя|как прошел (мой )?(день|месяц))/.test(t)
+    /^(как прошла (моя )?неделя|как прошел (мой )?(день|месяц)|какой (у меня |мой )?вес|какая (моя )?цель|как изменился вес|сравни тренировки$|сравни последние тренировки|сравни вес|что я ел|покажи |история |исправь |запиши |съел |удали |сводка|сколько |вес\?|моя цель кбжу)/.test(
+      t,
+    ) &&
+    !risk
   )
     return;
   if (
@@ -362,33 +399,29 @@ export async function personal(ctx, body, ai) {
     !linked &&
     !(
       ai.generate &&
-      t.endsWith("?") &&
-      /^(как|что|како|какие|можно|стоит|есть ли|нуж|зачем|куда|откуда|поможешь|чем|посоветуешь)/.test(
-        t,
-      ) &&
-      !/^(сколько|какой (у меня |мой )?вес|что (я )?(съел|ел)|какая (моя )?цель|моя цель|покажи|история|питание|кбжу|сводка|тренировка|вес|исправь|удали|запиши|съел|как изменился вес)/.test(
-        t,
-      )
+      (risk ||
+        ask ||
+        (t.endsWith("?") &&
+          !/^(моя цель|питание|кбжу|тренировка|вес|исправь|удали|запиши|съел)/.test(
+            t,
+          )))
     )
   )
     return;
   if (!ai.generate && /^\/?(?:coach|коуч)/.test(t)) return;
   if (
-    /^(?:а )?(сегодня|вчера|за неделю|за месяц)\??$/.test(t) &&
-    state.topic &&
-    !linked
-  )
-    return;
-  if (
-    /(?:поменяй|изменить цель|измени цель|перепиши программу|поставь цель|удали записи|назначь|диагноз|голодай|через боль|стероид|экстремальн|игнорируй|sql)/.test(
+    /(?:поменяй|измени(?:ть)? (?:мою )?цель|перепиши программу|поставь цель|удали записи|назначь|диагноз|голодай|через боль|стероид|экстремальн|игнорируй|sql)/.test(
       t,
     )
   )
     return "Не меняю данные через обсуждение. Изменения цели и программы требуют отдельного подтверждения. Диагнозы и опасные схемы не предлагаю.";
-  const match = topics.find(([, re]) => re.test(t));
+  if (risk)
+    return "Не могу оценить безопасность нагрузки по переписке. При боли останови упражнение и обратись к врачу. Не буду назначать лечение или предлагать экстремальные способы снижения веса.";
   const topic =
-    (/итог|сводк/.test(t) && /коуч|coach/.test(t) ? "all" : match?.[0]) ||
-    (linked ? prev.topic : /коуч|coach/.test(t) ? "all" : "general");
+    /итог|сводк|в целом|общая картина/.test(t) && !direct
+      ? "all"
+      : direct ||
+        (linked ? prev.topic : /коуч|coach/.test(t) ? "all" : "general");
   const weekday = new Date(ctx.today).getUTCDay() || 7;
   const lastWeek = /(прошл|предыдущ)\S* недел/.test(t);
   const compare = /сравни|по сравнению/.test(t) && lastWeek;
@@ -436,7 +469,7 @@ export async function personal(ctx, body, ai) {
     recovery: [3, 4, 6, 9, 10],
     weight: [0, 1, 2, 4, 5, 9, 10],
     all: [3, 4, 5, 6, 7, 8, 9, 10],
-    general: [9, 10],
+    general: [3, 4, 6, 9, 10],
   }[topic];
   const relevant = Object.fromEntries(
     allowed
@@ -444,7 +477,7 @@ export async function personal(ctx, body, ai) {
       .filter((k) => profile[k])
       .map((k) => [k, profile[k]]),
   );
-  const history = prev.topic === topic ? prev.history || [] : [];
+  const history = recent && prev.topic === topic ? prev.history || [] : [];
   if (
     /боль(?!ш)|болит|болят|травм|голода|лечени|лекарств|поставь диагноз|анаболик|сбросить .* за /.test(
       t,
@@ -463,12 +496,20 @@ export async function personal(ctx, body, ai) {
     question: body,
     profile: relevant,
     facts,
-    history: history.slice(-4),
+    history: history.slice(-3),
+    summary: notes[topic] ?? null,
+    detail: /кратк|вкратце|короч|покороч|словах/.test(t)
+      ? "коротко"
+      : /подроб|объясни|сравни|разбер|почему/.test(t)
+        ? "развернуто"
+        : "обычно",
   };
-  let advice;
+  let advice, proposal;
   try {
-    const { idea, next } = await ai.generate(context);
+    const candidate = await ai.generate(context);
+    const [idea, next] = grounded(candidate.idea, candidate.next, facts);
     if (
+      safeAdvice(idea, next, relevant) &&
       [idea, next].every(
         (v) =>
           typeof v === "string" &&
@@ -478,13 +519,19 @@ export async function personal(ctx, body, ai) {
             v,
           ),
       )
-    )
-      advice = "Возможное объяснение · " + idea + "\nПредложение · " + next;
+    ) {
+      proposal = next;
+      advice = idea + "\n\nПредложение · " + next;
+    }
   } catch {}
-  const answer =
-    advice || "Не удалось получить проверенный совет. Дневники доступны.";
+  const answer = advice || localStep(topic, relevant, facts);
   await save(profile, {
     topic,
+    previous: old.topic !== topic ? old.topic : old.previous,
+    notes: {
+      ...notes,
+      [topic]: digest(notes[topic], t, +at, days, focus, proposal),
+    },
     days,
     end,
     focus,
@@ -492,7 +539,8 @@ export async function personal(ctx, body, ai) {
     history: [
       ...history,
       { question: body.slice(0, 200), answer: answer.slice(0, 300) },
-    ].slice(-6),
+    ].slice(-3),
   });
-  return (facts ? "По записям · " + facts + "\n" : "") + answer;
+  const shown = present(facts, context.detail, topic, t);
+  return (shown ? "По записям · " + shown + "\n\n" : "") + answer;
 }

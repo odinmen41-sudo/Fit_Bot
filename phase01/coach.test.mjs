@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { safeAdvice, grounded, qualitative } from "./continuity.mjs";
 import { questions, seed, exerciseCoach } from "./ops/phase09.mjs";
 import { products, identify } from "./foods.mjs";
 test("catalog references and macros", () => {
@@ -34,6 +35,7 @@ test("coach synthetic Telegram updates", async (t) => {
   let db,
     poll,
     reply,
+    elapsed = 0,
     uid = 0,
     updates = [];
   const tg = async (method, args) => {
@@ -61,7 +63,7 @@ test("coach synthetic Telegram updates", async (t) => {
     updates.push({
       update_id: id,
       message: {
-        date: 1798000000 + id,
+        date: 1798000000 + elapsed + id,
         chat: { type: "private", id: 7 },
         from: { id: 7 },
         message_id: id,
@@ -211,6 +213,52 @@ test("coach synthetic Telegram updates", async (t) => {
       await send("Покажи историю веса");
       assert.match(reply, /83 кг/);
     });
+    await t.test(
+      "return after topic change and restart without unrelated history",
+      async () => {
+        await send("Как изменился мой жим лёжа за месяц?");
+        await send("Объясни технику подробнее");
+        await send("Какие продукты сегодня уже были?");
+        await restart();
+        await send("Вернёмся к жиму");
+        assert.ok(context.summary.themes.includes("техника"));
+        assert.equal(context.history.length, 0);
+        assert.match(context.facts, /60 → 65/);
+        assert.doesNotMatch(JSON.stringify(context), /снеки|банан/);
+      },
+    );
+    await t.test("short context is bounded", async () => {
+      for (let i = 0; i < 6; i++) await send("Объясни иначе, пожалуйста");
+      assert.equal(context.history.length, 3);
+      assert.ok(context.summary.themes.length <= 4);
+    });
+    await t.test("explicit clearing also removes the summaries", async () => {
+      await send("Забудь разговор");
+      await send("Как изменился мой жим за месяц?");
+      assert.equal(context.summary, null);
+      assert.deepEqual(context.history, []);
+    });
+    await t.test("local risk check and no provider call", async () => {
+      const n = calls;
+      await send("После жима заболело плечо, что делать?");
+      assert.match(reply, /врачу/);
+      assert.equal(calls, n);
+    });
+    await t.test("unverified claims and preference conflicts", () => {
+      for (const s of [
+        "Сделай три подхода",
+        "Ты пропустил обед",
+        "У тебя дефицит",
+        "Добавь творог",
+        "Жми ９ кг",
+        "Терпи боль",
+      ])
+        assert.equal(
+          safeAdvice("Вариант", s, { питание: "без молочных продуктов" }),
+          false,
+          s,
+        );
+    });
     await t.test("invented values and provider outage", async () => {
       ai.generate = async () => ({
         idea: "Ты ел 999 ккал.",
@@ -227,9 +275,53 @@ test("coach synthetic Telegram updates", async (t) => {
       await send("Съел 100 г банана");
       assert.match(reply, /96/);
     });
+    await t.test(
+      "two-day pause and restart reload facts without transcript",
+      async () => {
+        ai.generate = async (x) => {
+          context = x;
+          return { idea: "Сравнение ограничено.", next: "Следи за техникой." };
+        };
+        await send("Как изменился мой жим за месяц?");
+        elapsed += 172800;
+        await restart();
+        await send("Что дальше посоветуешь?");
+        assert.ok(context.summary);
+        assert.deepEqual(context.history, []);
+        assert.match(context.facts, /60 → 65/);
+        assert.match(context.facts, /2026-12-25/);
+        elapsed += 31 * 86400;
+        await send("Как изменился мой жим за месяц?");
+        assert.equal(context.summary, null);
+        assert.doesNotMatch(context.facts, /60 → 65/);
+      },
+    );
   } finally {
     await db?.end();
     await server.stop();
     rmSync(root, { recursive: true });
   }
+});
+
+test("no invented causal explanation for reduced effort", () => {
+  const facts =
+    "жим лёжа × 8 · 60 → 67.5 кг\nжим лёжа · 67.5 кг × 8 · RPE 8\nжим лёжа · 67.5 кг × 8 · RPE 7";
+  assert.match(qualitative(facts), /рост веса снаряда/);
+  const [idea, next] = grounded(
+    "Возможно снижение энергии из-за усталости",
+    "Сравни в вторник",
+    facts,
+  );
+  assert.doesNotMatch(idea, /энергии|усталости/);
+  assert.match(idea, /RPE снизился/);
+  assert.equal(next, "Сравни во вторник");
+  assert.equal(
+    safeAdvice(
+      "Сравни",
+      "Включи один дополнительный подход с увеличением веса",
+      {},
+    ),
+    false,
+  );
+  assert.equal(safeAdvice("Сравни", "Сделай два подхода", {}), false);
 });

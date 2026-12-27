@@ -12,6 +12,7 @@ export async function connect(db, bot) {
 }
 
 async function prepare(db, row, ai, tz, transcribe, guide) {
+  const original = row;
   await db.query("BEGIN");
   try {
     if (guide) await db.query("SAVEPOINT before_case");
@@ -23,7 +24,7 @@ async function prepare(db, row, ai, tz, transcribe, guide) {
             .trim()
             .replace(/^[«“"]+|[»”"]+$/gu, "")
             .trim();
-    const original = row;
+
     row = { ...row, body: normalized };
     let payload;
     const spoken = await speech(
@@ -54,7 +55,9 @@ async function prepare(db, row, ai, tz, transcribe, guide) {
     ) {
       payload.reply = process.env.OWNER_NAME + ", привет! " + payload.reply;
     }
-    if (guide) await checkStep(db, row, payload);
+    if (guide === "quality")
+      await db.query("INSERT INTO fit3.quality VALUES($1,false)", [row.uid]);
+    else if (guide) await checkStep(db, row, payload);
     if (payload.reply.length > 4000)
       payload.reply = payload.reply.slice(0, 3900) + "\n… Уточни период.";
     await db.query(
@@ -65,6 +68,15 @@ async function prepare(db, row, ai, tz, transcribe, guide) {
     Object.assign(original, payload);
   } catch (e) {
     await db.query("ROLLBACK");
+    if (guide === "quality" && e.code === "P1010") {
+      original.reply =
+        "В тестовом профиле изменения заблокированы. Записи остались прежними.";
+      await db.query(
+        "WITH q AS (INSERT INTO fit3.quality VALUES($2,true)) UPDATE fit3.inbox SET reply=$3 WHERE bot=$1 AND uid=$2",
+        [row.bot, row.uid, original.reply],
+      );
+      return;
+    }
     throw e;
   }
 }
